@@ -1,0 +1,12 @@
+{
+  "name": "cloudnest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CloudNest Android-first personal cloud starter",
+  "type": "module",
+  "scripts": {
+    "start": "node backend/src/server.mjs",
+    "test": "node --test backend/test/*.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

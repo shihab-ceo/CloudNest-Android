@@ -1,0 +1,5 @@
+# Copy this file to telegram.properties and add your app credentials locally.
+# Get your own app credentials from https://my.telegram.org.
+# Never commit telegram.properties or share its contents in chat.
+apiId=YOUR_NUMERIC_API_ID
+apiHash=YOUR_HEX_API_HASH
