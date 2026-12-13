@@ -1,8 +1,22 @@
 # CloudNest: পরের সেশনে চালিয়ে যাওয়ার নোট
 
-তারিখ: ৫ ডিসেম্বর ২০২৬
+তারিখ: ১৪ ডিসেম্বর ২০২৬
 
 ## সর্বশেষ সমস্যা ও এই সেশনের পরিবর্তন
+
+0.3.35-এ photo viewer-এর মাঝে মাঝে blank/error হওয়ার সমস্যার জন্য ভুল local file-size rejection বাদ, failed image download-এর error callback viewer retry-তে যুক্ত, retry চলাকালে thumbnail মুছে না ফেলা, preview fallback, এবং decoder background thread থেকে UI-owned viewer map পড়ার race সরানো হয়েছে। Photos list-এর old known entries partial callback এলে ধরে রাখা হয়; Telegram channel-এর শেষ/ছোট history page-কে পূর্ণ তালিকার replacement ধরা বন্ধ করে confirmed delete event-এ শুধু মুছে যাওয়া ফাইল বাদ দেওয়া হয়। Android pause-এর সময় আটকে থাকা UI pagination flag resume-এ reset হয়, cursor না থাকলে history scan নতুন করে শুরু হয়, এবং Telegram pagination error-এ spinner পরিষ্কার হয় যাতে refresh দিয়ে আবার চেষ্টা করা যায়। VersionCode 38; `assembleDebug` সফল। Universal ও ARM64/x86_64 APK `outputs/`-এ আছে। Live Telegram account-এ যাচাই করা হয়নি।
+
+0.3.34-এ photo viewer-এর image stage, letterbox অংশ এবং dialog window background hard-coded black থেকে নির্বাচিত theme-এর `CANVAS` color-এ বদলানো হয়েছে। Photos list-এর loaded snapshot retention, deletion routing ও resume pagination-এর 0.3.33 পরিবর্তনও এতে আছে। VersionCode 37; `assembleDebug` সফল। Universal ও ARM64/x86_64 APK `outputs/`-এ আছে।
+
+0.3.33-এ Photos-এর পূর্ণ তালিকা মাঝে মাঝে ছোট partial snapshot দিয়ে replace হওয়ার সমস্যা ঠিক করা হয়েছে। Activity আগের `remoteFiles`-এর সঙ্গে নতুন Telegram snapshot merge করে; নিশ্চিত Telegram deletion callback-এ শুধু সংশ্লিষ্ট message সরানো হয়। ফলে page/cache callback এলে ইতিমধ্যে দেখা ছবি অদৃশ্য হয় না। Activity background/pause-এর পর Photos-এ ফিরলে canceled history scan আবার schedule হয়; history শেষ বলে state থাকলেও দ্রুত resume-এ refresh থেকে নতুন করে paging শুরু হয়। Saved Messages deletion callback এখন MainActivity পর্যন্ত পৌঁছায়। VersionCode 36.
+
+0.3.32-এ Photos-এ কখনো ১–২টি item-এ আটকে যাওয়ার pagination root cause সংশোধন করা হয়েছে: Saved Messages refresh latest page আনলেও `oldestLoadedMessageId` পুরোনো cursor-এ থেকে যাচ্ছিল, তাই পরের older-page অনুরোধ অনেক দূরের cursor-এ গিয়ে history শেষ ধরতে পারত। `loadFiles()` এখন নতুন top-page fetch-এর আগে cursor ও `hasMoreHistory` reset করে; existing in-memory file cache দৃশ্যমান থাকে। CloudNest channel first-page refresh-এও pagination cursor reset হয়। `SwipeRefreshLayout`-এর pull threshold ও indicator target সেট করা হয়েছে; pull down করলে refresh হবে, তারপর স্বয়ংক্রিয় page loading চলবে। VersionCode 35; `assembleDebug` সফল। Universal ও ARM64/x86_64 APK `outputs/`-এ আছে।
+
+0.3.31-এ photo viewer-এর toolbar overflow থেকে Open/Download/Share/Forward/Delete সরানো হয়েছে, কারণ এগুলো নিচের horizontal action bar-এ আছে। CloudNest-managed media হলে ⋮-তে কেবল Rename/Move-এর মতো extra action থাকে; কোনো extra না থাকলে ⋮ লুকানো থাকে। VersionCode 34; `assembleDebug` সফল। Universal ও ARM64/x86_64 APK `outputs/`-এ আছে।
+
+0.3.29-এ photo viewer-এর ডান পাশে Download, Share, Forward ও Delete action rail ছবিটি খোলার সঙ্গে সঙ্গেই দেখা যায়; ⋮ মেনুতে ঢোকা লাগে না। বর্তমান ছবিটি multi-selection-এ থাকলে action নির্বাচিত সব ছবিতে চলে, অন্যথায় শুধু খোলা ছবিতে চলে। সরাসরি Delete সফল হলে viewer বন্ধ হয়। Viewer বন্ধ করলে Photos grid আর অকারণে পুরো rebuild হয় না; visible thumbnail load ও history pagination আবার চালু হয়। Activity resume-এ Photos history continuation নিশ্চিত করা হয়েছে। ছবির thumbnail decode-এ OOM retry যোগ, full-screen bitmap limit 16MP থেকে 8MP এবং in-memory thumbnail cache 24MiB থেকে 16MiB করা হয়েছে; swipe করার পর stale full-image decode বাদ যায়। `assembleDebug` build করা হয়েছে; বাস্তব ফোনে crash পরীক্ষা বাকি। VersionCode 32.
+
+0.3.28-এ Photos-এর image viewer-এ ডানে/বামে swipe করে পরের/আগের ছবি দেখা যায়। ছবির toolbar-এর checkbox দিয়ে viewer থেকেই ছবি নির্বাচন করা যায়; selected state-এ Download, Share, Forward ও Delete action rail দেখা যায়। ⋮ overflow-এ আগের per-file options থাকে। Viewer-এর zoom 1x-এ থাকলে swipe paging কাজ করে, zoom করলে gesture pan/zoom-এ থাকে। ছবি বদলানোর সময় generation guard দিয়ে আগের ছবির async decode callback নতুন ছবির উপর বসা আটকানো হয়েছে। Delete সফল হলে সংশ্লিষ্ট viewer বন্ধ হয়। VersionCode 31; নতুন build local test বাকি।
 
 সর্বশেষ `0.3.25`-এর Telegram channel pagination পরিবর্তনের পর সব ফাইল আর লোড হচ্ছিল না বলে ব্যবহারকারী আগের আচরণ ফেরত চেয়েছেন। বর্তমান source-এ ওই pagination UI পরিবর্তনগুলো ফিরিয়ে `0.3.24`-এর আচরণ রাখা হয়েছে। Install downgrade এড়াতে নতুন version `0.3.26` / code 29 করা হয়েছে, যাতে `0.3.25`-এর ওপর APK update করলে local app data ও Telegram login অক্ষত থাকে। আগের exact `0.3.24` APK `outputs/`-এ আছে।
 

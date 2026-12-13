@@ -161,7 +161,7 @@ public final class MainActivity extends Activity {
     private final Set<Long> loadingCloudChannelPages = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<Long> cloudChannelsWithMore = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile boolean cloudNestFoldersDiscovered;
-    private final LruCache<String, Bitmap> thumbnails = new LruCache<String, Bitmap>(24 * 1024) {
+    private final LruCache<String, Bitmap> thumbnails = new LruCache<String, Bitmap>(16 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) { return Math.max(1, value.getByteCount() / 1024); }
     };
     private final Map<String, ImageView> visiblePhotoThumbnails = new java.util.concurrent.ConcurrentHashMap<>();
@@ -255,24 +255,36 @@ public final class MainActivity extends Activity {
     }
 
     private static final class PhotoViewerState {
-        final TdlibClient.StoredFile file;
-        final long messageId;
-        final int previewFileId;
+        volatile TdlibClient.StoredFile file;
+        volatile int previewFileId;
         final Dialog dialog;
         final ZoomableImageView image;
         final TextView loading;
-        final String previewKey;
+        final TextView title;
+        final TextView position;
+        final TextView selectionToggle;
+        final TextView more;
+        final LinearLayout actionRail;
+        volatile String previewKey;
+        volatile long generation = 1;
         volatile boolean fullResolutionLoaded;
         volatile boolean retrying;
         boolean automaticRetryUsed;
 
-        PhotoViewerState(TdlibClient.StoredFile file, int previewFileId, Dialog dialog, ZoomableImageView image, TextView loading, String previewKey) {
+        PhotoViewerState(TdlibClient.StoredFile file, int previewFileId, Dialog dialog,
+                         ZoomableImageView image, TextView loading, TextView title,
+                         TextView position, TextView selectionToggle, LinearLayout actionRail,
+                         TextView more, String previewKey) {
             this.file = file;
-            this.messageId = file.messageId;
             this.previewFileId = previewFileId;
             this.dialog = dialog;
             this.image = image;
             this.loading = loading;
+            this.title = title;
+            this.position = position;
+            this.selectionToggle = selectionToggle;
+            this.actionRail = actionRail;
+            this.more = more;
             this.previewKey = previewKey;
         }
     }
@@ -340,7 +352,16 @@ public final class MainActivity extends Activity {
         session = TelegramSession.get(getApplicationContext());
         sessionListener = new TdlibClient.Listener() {
             @Override public void onAuthorizationState(String state, String message) {
-                runOnUiThread(() -> renderState(state, message));
+                runOnUiThread(() -> {
+                    if ("authorizationStateLoggingOut".equals(state)) {
+                        remoteFiles.clear();
+                        remoteFolders.clear();
+                        photoFeed = new ArrayList<>();
+                        selectedPhotoMessageIds.clear();
+                        totalPhotoCount = 0;
+                    }
+                    renderState(state, message);
+                });
             }
             @Override public void onError(String message) {
                 runOnUiThread(() -> {
@@ -371,7 +392,7 @@ public final class MainActivity extends Activity {
                     boolean unchanged = sameFileList(remoteFiles, files) && sameFolderList(remoteFolders, folders);
                     boolean foldersChanged = !sameFolderList(remoteFolders, folders);
                     remoteFolders.clear(); remoteFolders.addAll(folders);
-                    remoteFiles.clear(); remoteFiles.addAll(files);
+                    mergeRemoteFileSnapshot(files);
                     requestInitialCloudChannelPages(folders);
                     hasMoreFilesToLoad = canLoadMore;
                     loadingMoreFiles = false;
@@ -382,10 +403,12 @@ public final class MainActivity extends Activity {
                             queueAvailablePhotoPreviews();
                             if (photoRecycler != null) photoRecycler.post(MainActivity.this::maybeLoadVisiblePreviews);
                         }
+                        updateAllPhotoViewerControls();
                         continueCategoryHistory(canLoadMore);
                         applyCurrentLanguage();
                         return;
                     }
+                    updateAllPhotoViewerControls();
                     if ("photos".equals(activePage) && photoGridReady && updatePhotoFeedIncrementally()) {
                         postLoadMoreIfNearEnd();
                         continueCategoryHistory(canLoadMore);
@@ -415,6 +438,12 @@ public final class MainActivity extends Activity {
                     }
                     continueCategoryHistory(canLoadMore);
                 });
+            }
+            @Override public void onMessagesDeleted(List<Long> messageIds) {
+                runOnUiThread(() -> removeRemoteFiles(session.getSavedMessagesChatId(), messageIds));
+            }
+            @Override public void onCloudNestMessagesDeleted(long chatId, List<Long> messageIds) {
+                runOnUiThread(() -> removeRemoteFiles(chatId, messageIds));
             }
             @Override public void onCloudNestFoldersLoaded(List<TdlibClient.StoredFolder> folders, String error) {
                 if (error != null && !error.isEmpty()) runOnUiThread(() -> {
@@ -447,7 +476,10 @@ public final class MainActivity extends Activity {
                 });
             }
             @Override public void onTransferStatus(int fileId, String operation, String name, int percent, boolean active) {
-                runOnUiThread(() -> updateTransferStatus(fileId, operation, name, percent, active));
+                runOnUiThread(() -> {
+                    if (!active && percent < 0 && "download".equals(operation)) handlePhotoDownloadFailure(fileId);
+                    updateTransferStatus(fileId, operation, name, percent, active);
+                });
             }
             @Override public void onFileDownloaded(int fileId, String path) {
                 if (activeBulkDownload != null && activeBulkDownload.currentFile != null
@@ -620,13 +652,25 @@ public final class MainActivity extends Activity {
         activityResumed = true;
         if (session == null || !session.isAuthorized() || session.getSavedMessagesChatId() == 0) return;
         long now = System.currentTimeMillis();
-        if (now - lastResumeRefreshAt < 10_000L) return;
+        if (now - lastResumeRefreshAt < 10_000L) {
+            if ("photos".equals(activePage)) {
+                if (!loadingMoreFiles && !photoHistoryRequestScheduled
+                        && !hasMoreFilesToLoad && !hasMoreCloudChannelMedia()) {
+                    lastResumeRefreshAt = now;
+                    refreshFileList();
+                } else continueCategoryHistory(hasMoreFilesToLoad);
+            }
+            return;
+        }
         lastResumeRefreshAt = now;
         refreshFileList();
     }
 
     @Override protected void onPause() {
         activityResumed = false;
+        // The TDLib request can finish while Android has paused this screen. Clear
+        // the view-level flag so resume can enqueue/observe the next history page.
+        loadingMoreFiles = false;
         photoHistoryHandler.removeCallbacks(continuePhotoHistoryLoad);
         photoHistoryRequestScheduled = false;
         super.onPause();
@@ -651,6 +695,48 @@ public final class MainActivity extends Activity {
                     || a.thumbnailFileId != b.thumbnailFileId || !a.name.equals(b.name)) return false;
         }
         return true;
+    }
+
+    private void mergeRemoteFileSnapshot(List<TdlibClient.StoredFile> incoming) {
+        LinkedHashMap<String, TdlibClient.StoredFile> merged = new LinkedHashMap<>();
+        for (TdlibClient.StoredFile file : remoteFiles) merged.put(photoMessageKey(file), file);
+        // Keep the current gallery and open viewer as a safety net against a
+        // partial metadata callback arriving during a refresh/resume cycle.
+        for (TdlibClient.StoredFile file : photoFeed) merged.put(photoMessageKey(file), file);
+        for (PhotoViewerState viewer : openPhotoViewers.values()) {
+            if (viewer != null && viewer.file != null) merged.put(photoMessageKey(viewer.file), viewer.file);
+        }
+        if (incoming != null) {
+            for (TdlibClient.StoredFile file : incoming) merged.put(photoMessageKey(file), file);
+        }
+        remoteFiles.clear();
+        remoteFiles.addAll(merged.values());
+        Collections.sort(remoteFiles, (a, b) -> {
+            int byDate = Long.compare(b.createdAt, a.createdAt);
+            if (byDate != 0) return byDate;
+            int byChat = Long.compare(a.chatId, b.chatId);
+            return byChat != 0 ? byChat : Long.compare(b.messageId, a.messageId);
+        });
+    }
+
+    private void removeRemoteFiles(long chatId, List<Long> messageIds) {
+        if (chatId == 0 || messageIds == null || messageIds.isEmpty()) return;
+        Set<Long> deleted = new LinkedHashSet<>(messageIds);
+        ArrayList<TdlibClient.StoredFile> removed = new ArrayList<>();
+        remoteFiles.removeIf(file -> {
+            boolean match = file.chatId == chatId && deleted.contains(file.messageId);
+            if (match) {
+                removed.add(file);
+                selectedPhotoMessageIds.remove(photoMessageKey(file));
+            }
+            return match;
+        });
+        photoFeed.removeIf(file -> file.chatId == chatId && deleted.contains(file.messageId));
+        totalPhotoCount = photoFeed.size();
+        if (!removed.isEmpty()) {
+            dismissPhotoViewersForFiles(removed);
+            updateAllPhotoViewerControls();
+        }
     }
 
     private boolean sameFolderList(List<TdlibClient.StoredFolder> first, List<TdlibClient.StoredFolder> second) {
@@ -968,6 +1054,8 @@ public final class MainActivity extends Activity {
         SwipeRefreshLayout swipe = new SwipeRefreshLayout(this);
         storageSwipe = swipe;
         swipe.setColorSchemeColors(PRIMARY);
+        swipe.setDistanceToTriggerSync(dp(72));
+        swipe.setProgressViewEndTarget(false, dp(64));
         swipe.setOnRefreshListener(this::refreshFileList);
         if ("photos".equals(activePage)) {
             storageScroll = null;
@@ -1061,6 +1149,7 @@ public final class MainActivity extends Activity {
         close.setContentDescription("নির্বাচন বন্ধ করুন");
         close.setOnClickListener(v -> {
             selectedPhotoMessageIds.clear();
+            updateAllPhotoViewerControls();
             renderAppKeepingScroll();
         });
         toolbar.addView(close, new LinearLayout.LayoutParams(dp(42), dp(46)));
@@ -1084,6 +1173,7 @@ public final class MainActivity extends Activity {
                 selectedPhotoMessageIds.clear();
                 for (TdlibClient.StoredFile file : photoFeed) selectedPhotoMessageIds.add(photoMessageKey(file));
             }
+            updateAllPhotoViewerControls();
             renderAppKeepingScroll();
         });
         toolbar.addView(selectAll, new LinearLayout.LayoutParams(dp(42), dp(46)));
@@ -1141,6 +1231,7 @@ public final class MainActivity extends Activity {
         List<TdlibClient.StoredFile> files = selectedPhotoFiles();
         if (files.isEmpty()) {
             selectedPhotoMessageIds.clear();
+            updateAllPhotoViewerControls();
             renderAppKeepingScroll();
             return;
         }
@@ -1209,8 +1300,15 @@ public final class MainActivity extends Activity {
 
     private List<TdlibClient.StoredFile> selectedPhotoFiles() {
         ArrayList<TdlibClient.StoredFile> selected = new ArrayList<>();
+        LinkedHashSet<String> added = new LinkedHashSet<>();
         for (TdlibClient.StoredFile file : photoFeed) {
-            if (selectedPhotoMessageIds.contains(photoMessageKey(file))) selected.add(file);
+            String key = photoMessageKey(file);
+            if (selectedPhotoMessageIds.contains(key) && added.add(key)) selected.add(file);
+        }
+        for (PhotoViewerState viewer : openPhotoViewers.values()) {
+            TdlibClient.StoredFile file = viewer.file;
+            String key = photoMessageKey(file);
+            if (selectedPhotoMessageIds.contains(key) && added.add(key)) selected.add(file);
         }
         return selected;
     }
@@ -1223,6 +1321,7 @@ public final class MainActivity extends Activity {
         String key = photoMessageKey(file);
         if (selectedPhotoMessageIds.contains(key)) selectedPhotoMessageIds.remove(key);
         else selectedPhotoMessageIds.add(key);
+        updateAllPhotoViewerControls();
         renderAppKeepingScroll();
     }
 
@@ -1657,10 +1756,20 @@ public final class MainActivity extends Activity {
         BitmapFactory.decodeFile(path, bounds);
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
         int sample = 1;
-        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 360) sample *= 2;
-        BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = sample;
-        return BitmapFactory.decodeFile(path, options);
+        while (Math.max(bounds.outWidth / sample, bounds.outHeight / sample) > 360 && sample < 64) sample *= 2;
+        while (sample <= 64) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            try {
+                Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+                if (bitmap != null) return bitmap;
+            } catch (OutOfMemoryError ignored) {
+                // Retry at a smaller memory footprint; a thumbnail decode must not crash the app.
+            }
+            if (sample == 64) break;
+            sample *= 2;
+        }
+        return null;
     }
 
     private void cachePreviewForFile(TdlibClient.StoredFile file, Bitmap bitmap) {
@@ -2299,6 +2408,7 @@ public final class MainActivity extends Activity {
                 else showError(message == null || message.isEmpty() ? "ফাইলটি forward করা যায়নি।" : message);
                 if (success && "photos".equals(activePage)) {
                     selectedPhotoMessageIds.clear();
+                    updateAllPhotoViewerControls();
                     renderAppKeepingScroll();
                 }
             }));
@@ -2346,7 +2456,10 @@ public final class MainActivity extends Activity {
         item.addView(symbol, new LinearLayout.LayoutParams(dp(31), dp(31)));
         item.addView(title, new LinearLayout.LayoutParams(-1, dp(18)));
         item.setOnClickListener(v -> {
-            if (!"photos".equals(key)) selectedPhotoMessageIds.clear();
+            if (!"photos".equals(key)) {
+                selectedPhotoMessageIds.clear();
+                updateAllPhotoViewerControls();
+            }
             activePage = key;
             currentFolderId = "";
             currentFileCategory = "";
@@ -2406,16 +2519,22 @@ public final class MainActivity extends Activity {
     }
 
     private void showFileMenu(View anchor, TdlibClient.StoredFile file) {
+        showFileMenu(anchor, file, true);
+    }
+
+    private void showFileMenu(View anchor, TdlibClient.StoredFile file, boolean includeMediaActions) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, tx("Open"));
-        menu.getMenu().add(0, 2, 1, tx("Download to phone"));
-        menu.getMenu().add(0, 3, 2, tx("Share"));
-        menu.getMenu().add(0, 4, 3, tx("Forward to Telegram"));
+        if (includeMediaActions) {
+            menu.getMenu().add(0, 1, 0, tx("Open"));
+            menu.getMenu().add(0, 2, 1, tx("Download to phone"));
+            menu.getMenu().add(0, 3, 2, tx("Share"));
+            menu.getMenu().add(0, 4, 3, tx("Forward to Telegram"));
+        }
         if (file.cloudNestManaged) {
             menu.getMenu().add(0, 5, 4, tx("Rename"));
             if (file.folderId == null || !file.folderId.startsWith("tg:")) menu.getMenu().add(0, 6, 5, tx("Move to folder"));
         }
-        menu.getMenu().add(0, 7, 6, tx("Delete"));
+        if (includeMediaActions) menu.getMenu().add(0, 7, 6, tx("Delete"));
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) openFile(file);
             else if (item.getItemId() == 2) chooseDownload(file);
@@ -2698,6 +2817,7 @@ public final class MainActivity extends Activity {
         if (state.nextIndex >= state.files.size()) {
             activeBulkDownload = null;
             selectedPhotoMessageIds.clear();
+            updateAllPhotoViewerControls();
             renderAppKeepingScroll();
             Toast.makeText(this, tx(state.savedCount + "টি ডাউনলোড হয়েছে, " + state.failedCount + "টি ব্যর্থ হয়েছে।"), Toast.LENGTH_LONG).show();
             return;
@@ -2777,6 +2897,7 @@ public final class MainActivity extends Activity {
         if (state.nextIndex >= state.files.size()) {
             activeBulkShare = null;
             selectedPhotoMessageIds.clear();
+            updateAllPhotoViewerControls();
             renderAppKeepingScroll();
             launchMultipleShare(state);
             return;
@@ -2842,12 +2963,22 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(tx("বাতিল"), null)
                 .setPositiveButton(tx("ডিলিট"), (dialog, which) -> session.deleteFiles(files, (success, message) -> runOnUiThread(() -> {
                     if (success) {
+                        dismissPhotoViewersForFiles(files);
                         selectedPhotoMessageIds.clear();
+                        updateAllPhotoViewerControls();
                         Toast.makeText(this, tx(message), Toast.LENGTH_LONG).show();
                         renderAppKeepingScroll();
                     } else showError(message);
                 })))
                 .show();
+    }
+
+    private void dismissPhotoViewersForFiles(List<TdlibClient.StoredFile> files) {
+        if (files == null) return;
+        for (TdlibClient.StoredFile file : files) {
+            PhotoViewerState viewer = openPhotoViewers.remove(photoMessageKey(file));
+            if (viewer != null && viewer.dialog.isShowing()) viewer.dialog.dismiss();
+        }
     }
 
     private void openFile(TdlibClient.StoredFile file) {
@@ -2867,9 +2998,9 @@ public final class MainActivity extends Activity {
             PhotoViewerState viewer = showInstantPhotoViewer(file, preview, previewFileId, previewKey);
             openPhotoViewers.put(viewerKey, viewer);
             File cachedPreview = findCachedPreviewFile(previewKey);
-            if (preview == null && cachedPreview.isFile()) loadPreviewIntoViewer(viewer, cachedPreview);
+            if (preview == null && cachedPreview.isFile()) loadPreviewIntoViewer(viewer, cachedPreview, viewer.generation);
             if (file.thumbnailFileId > 0 && preview == null) session.downloadThumbnail(file.thumbnailFileId);
-            if (isUsableCachedFile(file, cached)) loadCachedFullPhoto(viewer, cached);
+            if (isUsableCachedFile(file, cached)) loadCachedFullPhoto(viewer, cached, viewer.generation);
             else requestFullPhoto(viewer, file);
             return;
         }
@@ -2946,6 +3077,10 @@ public final class MainActivity extends Activity {
 
     private void stageDownloadedPhoto(TdlibClient.StoredFile photo, String sourcePath) {
         File cached = cachedOpenFile(photo);
+        String photoKey = photoMessageKey(photo);
+        PhotoViewerState requestedViewer = openPhotoViewers.get(photoKey);
+        long requestedGeneration = requestedViewer == null ? -1 : requestedViewer.generation;
+        if (requestedViewer == null) return;
         thumbnailDecoder.execute(() -> {
             try {
                 File temporary = new File(cached.getParentFile(), cached.getName() + "." + UUID.randomUUID() + ".tmp");
@@ -2955,20 +3090,23 @@ public final class MainActivity extends Activity {
                     int count;
                     while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
                 }
-                if (photo.size > 0 && temporary.length() < photo.size) {
-                    temporary.delete();
-                    throw new java.io.IOException("Telegram returned an incomplete image");
-                }
+                // TDLib only reports this callback after it marks the local file
+                // complete. PhotoSize.size can differ from the local representation,
+                // so treating a smaller local byte count as corruption rejected valid
+                // Telegram images on some accounts/media types.
+                if (!temporary.isFile() || temporary.length() == 0) throw new java.io.IOException("Empty Telegram image");
                 if (cached.exists()) cached.delete();
                 if (!temporary.renameTo(cached)) throw new java.io.IOException("Could not cache image");
                 scheduleMediaCachePrune(cached);
 
                 Bitmap preview = decodePreview(cached.getAbsolutePath());
-                Bitmap fullImage = decodeViewerImage(cached);
+                Bitmap fullImage = isCurrentPhotoRequest(requestedViewer, photoKey, requestedGeneration)
+                        ? decodeViewerImage(cached) : null;
                 if (preview != null) cachePreviewForFile(photo, preview);
                 runOnUiThread(() -> {
                     PhotoViewerState viewer = openPhotoViewers.get(photoMessageKey(photo));
-                    if (viewer == null || !viewer.dialog.isShowing()) return;
+                    if (viewer != requestedViewer || !viewer.dialog.isShowing()
+                            || viewer.generation != requestedGeneration) return;
                     if (fullImage != null) {
                         viewer.image.setAlpha(0.82f);
                         viewer.image.setImageBitmap(fullImage);
@@ -2992,18 +3130,20 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void loadCachedFullPhoto(PhotoViewerState viewer, File cached) {
+    private void loadCachedFullPhoto(PhotoViewerState viewer, File cached, long generation) {
         thumbnailDecoder.execute(() -> {
+            String photoKey = photoMessageKey(viewer.file);
+            if (!isCurrentPhotoRequest(viewer, photoKey, generation)) return;
             Bitmap fullImage = decodeViewerImage(cached);
             if (fullImage == null) {
                 cached.delete();
                 runOnUiThread(() -> {
-                    if (viewer.dialog.isShowing()) requestFullPhoto(viewer, viewer.file);
+                    if (viewer.dialog.isShowing() && isCurrentPhotoRequest(viewer, photoKey, generation)) requestFullPhoto(viewer, viewer.file);
                 });
                 return;
             }
             runOnUiThread(() -> {
-                if (!viewer.dialog.isShowing()) return;
+                if (!viewer.dialog.isShowing() || !isCurrentPhotoRequest(viewer, photoKey, generation)) return;
                 viewer.image.setImageBitmap(fullImage);
                 viewer.loading.setVisibility(View.GONE);
                 viewer.fullResolutionLoaded = true;
@@ -3011,15 +3151,23 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private boolean isCurrentPhotoRequest(PhotoViewerState viewer, String key, long generation) {
+        // This guard is also called from the decoder executor. Keep it limited to
+        // the viewer's volatile request state; openPhotoViewers is UI-thread-owned.
+        // The UI completion block performs the map identity check before painting.
+        return viewer != null && generation >= 0 && viewer.generation == generation
+                && key.equals(photoMessageKey(viewer.file));
+    }
+
     private void requestFullPhoto(PhotoViewerState viewer, TdlibClient.StoredFile photo) {
-        if (!viewer.dialog.isShowing()) return;
+        if (!viewer.dialog.isShowing() || !photoMessageKey(viewer.file).equals(photoMessageKey(photo))) return;
         pendingPhotoDownloads.put(photoMessageKey(photo), photo);
         // Escalate to a full priority download, even if the thumbnail is still being fetched.
         session.downloadFile(photo.fileId, photo.name);
     }
 
     private void handlePhotoLoadFailure(PhotoViewerState viewer, TdlibClient.StoredFile photo, String reason) {
-        if (!viewer.dialog.isShowing()) return;
+        if (!viewer.dialog.isShowing() || !photoMessageKey(viewer.file).equals(photoMessageKey(photo))) return;
         if (!viewer.automaticRetryUsed) {
             viewer.automaticRetryUsed = true;
             startPhotoRetry(viewer, photo, false);
@@ -3030,10 +3178,38 @@ public final class MainActivity extends Activity {
         viewer.loading.setClickable(true);
         viewer.loading.setOnClickListener(v -> startPhotoRetry(viewer, photo, true));
         viewer.loading.setVisibility(View.VISIBLE);
+        ensureViewerPreview(viewer, photo);
+    }
+
+    private void ensureViewerPreview(PhotoViewerState viewer, TdlibClient.StoredFile photo) {
+        if (viewer.image.getDrawable() != null) return;
+        Bitmap preview = thumbnails.get(viewer.previewKey);
+        if (preview != null) {
+            viewer.image.setImageBitmap(preview);
+            return;
+        }
+        File cachedPreview = findCachedPreviewFile(viewer.previewKey);
+        if (cachedPreview.isFile() && cachedPreview.length() > 0) {
+            loadPreviewIntoViewer(viewer, cachedPreview, viewer.generation);
+        } else if (photo.thumbnailFileId > 0 && session != null) {
+            session.downloadThumbnail(photo.thumbnailFileId);
+        }
+    }
+
+    private void handlePhotoDownloadFailure(int fileId) {
+        if (fileId <= 0) return;
+        for (Map.Entry<String, TdlibClient.StoredFile> entry : pendingPhotoDownloads.entrySet()) {
+            TdlibClient.StoredFile photo = entry.getValue();
+            if (photo.fileId != fileId || !pendingPhotoDownloads.remove(entry.getKey(), photo)) continue;
+            PhotoViewerState viewer = openPhotoViewers.get(entry.getKey());
+            if (viewer != null) handlePhotoLoadFailure(viewer, photo, "Telegram থেকে ছবিটি আনা যায়নি।");
+        }
     }
 
     private void startPhotoRetry(PhotoViewerState viewer, TdlibClient.StoredFile photo, boolean manual) {
-        if (!viewer.dialog.isShowing() || viewer.retrying) return;
+        if (!viewer.dialog.isShowing() || viewer.retrying
+                || !photoMessageKey(viewer.file).equals(photoMessageKey(photo))) return;
+        long generation = viewer.generation;
         viewer.retrying = true;
         viewer.loading.setText(tx(manual ? "ছবি আবার আনা হচ্ছে…" : "ছবি আবার লোড হচ্ছে…"));
         viewer.loading.setClickable(false);
@@ -3042,7 +3218,8 @@ public final class MainActivity extends Activity {
         cachedOpenFile(photo).delete();
         pendingPhotoDownloads.remove(photoMessageKey(photo));
         session.deleteFileFromCache(photo.fileId, (success, message) -> runOnUiThread(() -> {
-            if (!viewer.dialog.isShowing()) return;
+            if (!viewer.dialog.isShowing() || viewer.generation != generation
+                    || !photoMessageKey(viewer.file).equals(photoMessageKey(photo))) return;
             if (!success) {
                 viewer.retrying = false;
                 viewer.loading.setText(tx("Telegram-এর cache নতুন করে খোলা যায়নি। আবার চেষ্টা করতে এখানে চাপুন।"));
@@ -3050,24 +3227,26 @@ public final class MainActivity extends Activity {
                 viewer.loading.setOnClickListener(v -> startPhotoRetry(viewer, photo, true));
                 return;
             }
-            viewer.image.setImageBitmap(null);
+            // Keep a usable thumbnail visible under the retry state instead of
+            // blanking the viewer while Telegram rebuilds its local file cache.
+            ensureViewerPreview(viewer, photo);
             requestFullPhoto(viewer, photo);
         }));
     }
 
-    private void loadPreviewIntoViewer(PhotoViewerState viewer, File cachedPreview) {
+    private void loadPreviewIntoViewer(PhotoViewerState viewer, File cachedPreview, long generation) {
         thumbnailDecoder.execute(() -> {
             Bitmap preview = decodePreview(cachedPreview.getAbsolutePath());
             if (preview == null) {
                 cachedPreview.delete();
-                thumbnails.remove(viewer.previewKey);
+                if (viewer.generation == generation) thumbnails.remove(viewer.previewKey);
                 // The full-resolution request is already started by openFile(); leave the
                 // viewer in its loading state and let that request supply a clean image.
                 return;
             }
-            thumbnails.put(viewer.previewKey, preview);
             runOnUiThread(() -> {
-                if (viewer.dialog.isShowing() && !viewer.fullResolutionLoaded) {
+                if (viewer.dialog.isShowing() && viewer.generation == generation && !viewer.fullResolutionLoaded) {
+                    thumbnails.put(viewer.previewKey, preview);
                     viewer.image.setImageBitmap(preview);
                     viewer.loading.setVisibility(View.GONE);
                 }
@@ -3088,7 +3267,7 @@ public final class MainActivity extends Activity {
         Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(CANVAS);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -3108,13 +3287,34 @@ public final class MainActivity extends Activity {
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         toolbar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView position = new TextView(this);
+        position.setTextColor(Color.rgb(180, 190, 202));
+        position.setTextSize(11);
+        position.setGravity(Gravity.CENTER);
+        toolbar.addView(position, new LinearLayout.LayoutParams(dp(48), dp(56)));
+
+        TextView selectionToggle = new TextView(this);
+        selectionToggle.setTextColor(Color.WHITE);
+        selectionToggle.setTextSize(22);
+        selectionToggle.setGravity(Gravity.CENTER);
+        selectionToggle.setContentDescription(tx("ছবি নির্বাচন করুন"));
+        toolbar.addView(selectionToggle, new LinearLayout.LayoutParams(dp(42), dp(56)));
+
+        TextView more = new TextView(this);
+        more.setText("⋮");
+        more.setTextColor(Color.WHITE);
+        more.setTextSize(24);
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription(tx("অতিরিক্ত ফাইল অপশন"));
+        toolbar.addView(more, new LinearLayout.LayoutParams(dp(36), dp(56)));
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(56)));
 
         FrameLayout stage = new FrameLayout(this);
-        stage.setBackgroundColor(Color.BLACK);
+        stage.setBackgroundColor(CANVAS);
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1f));
         ZoomableImageView image = new ZoomableImageView(this);
-        image.setBackgroundColor(Color.BLACK);
+        image.setBackgroundColor(CANVAS);
         if (preview != null) image.setImageBitmap(preview);
         stage.addView(image, new FrameLayout.LayoutParams(-1, -1));
 
@@ -3126,17 +3326,218 @@ public final class MainActivity extends Activity {
         if (preview != null) loading.setVisibility(View.GONE);
         stage.addView(loading, new FrameLayout.LayoutParams(-1, -1));
 
-        PhotoViewerState state = new PhotoViewerState(file, previewFileId, dialog, image, loading, previewKey);
-        dialog.setOnDismissListener(ignored -> openPhotoViewers.remove(photoMessageKey(file), state));
+        LinearLayout actionRail = new LinearLayout(this);
+        actionRail.setOrientation(LinearLayout.HORIZONTAL);
+        actionRail.setGravity(Gravity.CENTER);
+        actionRail.setPadding(dp(7), dp(6), dp(7), dp(6));
+        actionRail.setBackground(rounded(Color.argb(238, 9, 19, 33), 20, Color.rgb(62, 88, 119)));
+        actionRail.setElevation(dp(12));
+        addViewerPhotoAction(actionRail, 1, "Download", Color.rgb(34, 132, 235));
+        addViewerPhotoAction(actionRail, 2, "Share", Color.rgb(34, 161, 190));
+        addViewerPhotoAction(actionRail, 4, "Forward", Color.rgb(31, 177, 125));
+        addViewerPhotoAction(actionRail, 3, "Delete", Color.rgb(226, 72, 91));
+        // Keep the photo actions available while viewing a single image. The
+        // viewer rail should not depend on entering multi-select mode first.
+        actionRail.setVisibility(View.VISIBLE);
+        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        actionParams.bottomMargin = dp(22);
+        stage.addView(actionRail, actionParams);
+
+        PhotoViewerState state = new PhotoViewerState(file, previewFileId, dialog, image, loading,
+                title, position, selectionToggle, actionRail, more, previewKey);
+        int[] viewerActions = {1, 2, 4, 3};
+        for (int i = 0; i < viewerActions.length; i++) {
+            final int action = viewerActions[i];
+            actionRail.getChildAt(i).setOnClickListener(v -> performPhotoViewerAction(state, action));
+        }
+        selectionToggle.setOnClickListener(v -> toggleViewerPhotoSelection(state));
+        more.setOnClickListener(v -> showFileMenu(more, state.file, false));
+        image.setOnSwipeListener(new ZoomableImageView.OnSwipeListener() {
+            @Override public void onSwipeLeft() { movePhotoViewer(state, 1); }
+            @Override public void onSwipeRight() { movePhotoViewer(state, -1); }
+        });
+        dialog.setOnDismissListener(ignored -> {
+            openPhotoViewers.remove(photoMessageKey(state.file), state);
+            if ("photos".equals(activePage)) {
+                activityResumed = !isFinishing();
+                if (photoRecycler != null) photoRecycler.post(MainActivity.this::maybeLoadVisiblePreviews);
+                continueCategoryHistory(hasMoreFilesToLoad);
+            }
+        });
         dialog.setContentView(root);
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+            window.setBackgroundDrawable(new ColorDrawable(CANVAS));
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         }
+        updatePhotoViewerControls(state);
         return state;
+    }
+
+    private void addViewerPhotoAction(LinearLayout rail, int action, String label, int color) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(2), dp(3), dp(2), dp(3));
+        item.setBackground(rounded(Color.argb(46, 255, 255, 255), 12, Color.TRANSPARENT));
+        item.setContentDescription(tx(label));
+        FrameLayout iconHolder = new FrameLayout(this);
+        iconHolder.setBackground(rounded(color, 22, Color.argb(150, 255, 255, 255)));
+        PhotoActionIcon icon = new PhotoActionIcon(this, action);
+        iconHolder.addView(icon, new FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER));
+        item.addView(iconHolder, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView text = new TextView(this);
+        text.setText(tx(label));
+        text.setTextColor(Color.WHITE);
+        text.setTextSize(9);
+        text.setGravity(Gravity.CENTER);
+        text.setSingleLine(true);
+        item.addView(text, new LinearLayout.LayoutParams(-1, dp(17)));
+        LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(dp(68), dp(58));
+        if (rail.getChildCount() > 0) itemParams.leftMargin = dp(3);
+        rail.addView(item, itemParams);
+    }
+
+    private void performPhotoViewerAction(PhotoViewerState viewer, int action) {
+        if (viewer == null || !viewer.dialog.isShowing()) return;
+        TdlibClient.StoredFile file = viewer.file;
+        if (file == null) return;
+        // If the open photo is part of a multi-selection, keep the existing
+        // bulk action behavior. Otherwise act directly on the photo in view.
+        if (selectedPhotoMessageIds.contains(photoMessageKey(file))) {
+            performSelectedPhotoAction(action);
+            return;
+        }
+        if (action == 1) chooseDownload(file);
+        else if (action == 2) shareFile(file);
+        else if (action == 3) confirmDeleteViewerPhoto(viewer);
+        else if (action == 4) showForwardRecipients(file);
+    }
+
+    private void confirmDeleteViewerPhoto(PhotoViewerState viewer) {
+        TdlibClient.StoredFile file = viewer.file;
+        new AlertDialog.Builder(this)
+                .setTitle(tx("Telegram থেকে ফাইল মুছবেন?"))
+                .setMessage(tx("“" + file.name + "” Telegram storage থেকে মুছে যাবে। এই কাজটি ফিরিয়ে আনা যাবে না।"))
+                .setNegativeButton(tx("Cancel"), null)
+                .setPositiveButton(tx("Delete"), (dialog, which) -> session.deleteFile(file, (success, message) ->
+                        runOnUiThread(() -> {
+                            if (success) {
+                                selectedPhotoMessageIds.remove(photoMessageKey(file));
+                                dismissPhotoViewersForFiles(Collections.singletonList(file));
+                                Toast.makeText(this, tx(message), Toast.LENGTH_SHORT).show();
+                                session.loadFiles();
+                            } else showError(message);
+                        })))
+                .show();
+    }
+
+    private void toggleViewerPhotoSelection(PhotoViewerState viewer) {
+        if (viewer == null || !viewer.dialog.isShowing()) return;
+        String key = photoMessageKey(viewer.file);
+        if (selectedPhotoMessageIds.contains(key)) selectedPhotoMessageIds.remove(key);
+        else selectedPhotoMessageIds.add(key);
+        updateAllPhotoViewerControls();
+        renderAppKeepingScroll();
+    }
+
+    private void updateAllPhotoViewerControls() {
+        for (PhotoViewerState viewer : openPhotoViewers.values()) updatePhotoViewerControls(viewer);
+    }
+
+    private void updatePhotoViewerControls(PhotoViewerState viewer) {
+        if (viewer == null || !viewer.dialog.isShowing()) return;
+        TdlibClient.StoredFile file = viewer.file;
+        viewer.title.setText(file.name);
+        viewer.more.setVisibility(file.cloudNestManaged ? View.VISIBLE : View.GONE);
+        List<TdlibClient.StoredFile> gallery = photoGalleryFiles(file);
+        int index = -1;
+        String key = photoMessageKey(file);
+        for (int i = 0; i < gallery.size(); i++) {
+            if (key.equals(photoMessageKey(gallery.get(i)))) { index = i; break; }
+        }
+        viewer.position.setText(index < 0 ? "" : (index + 1) + "/" + gallery.size());
+        boolean selected = selectedPhotoMessageIds.contains(key);
+        viewer.selectionToggle.setText(selected ? "☑" : "☐");
+        viewer.selectionToggle.setContentDescription(tx(selected ? "নির্বাচন বাতিল করুন" : "ছবি নির্বাচন করুন"));
+        viewer.actionRail.setVisibility(View.VISIBLE);
+    }
+
+    private List<TdlibClient.StoredFile> photoGalleryFiles(TdlibClient.StoredFile ensurePresent) {
+        ArrayList<TdlibClient.StoredFile> gallery = new ArrayList<>();
+        for (TdlibClient.StoredFile photo : photoFeed) {
+            if (resolvedMimeType(photo).startsWith("image/")) gallery.add(photo);
+        }
+        if (ensurePresent != null && resolvedMimeType(ensurePresent).startsWith("image/")) {
+            String ensureKey = photoMessageKey(ensurePresent);
+            boolean found = false;
+            for (TdlibClient.StoredFile photo : gallery) {
+                if (ensureKey.equals(photoMessageKey(photo))) { found = true; break; }
+            }
+            if (!found) gallery.add(ensurePresent);
+            Collections.sort(gallery, (a, b) -> {
+                int byDate = Long.compare(b.createdAt, a.createdAt);
+                if (byDate != 0) return byDate;
+                int byChat = Long.compare(a.chatId, b.chatId);
+                return byChat != 0 ? byChat : Long.compare(b.messageId, a.messageId);
+            });
+        }
+        return gallery;
+    }
+
+    private void movePhotoViewer(PhotoViewerState viewer, int delta) {
+        if (viewer == null || !viewer.dialog.isShowing()) return;
+        List<TdlibClient.StoredFile> gallery = photoGalleryFiles(viewer.file);
+        String currentKey = photoMessageKey(viewer.file);
+        int index = -1;
+        for (int i = 0; i < gallery.size(); i++) {
+            if (currentKey.equals(photoMessageKey(gallery.get(i)))) { index = i; break; }
+        }
+        int target = index + delta;
+        if (index >= 0 && target >= 0 && target < gallery.size()) {
+            displayPhotoInViewer(viewer, gallery.get(target));
+            return;
+        }
+        boolean requested = false;
+        if (delta > 0) {
+            if (hasMoreFilesToLoad && !loadingMoreFiles) { requestMoreHistory(); requested = true; }
+            if (requestOlderCloudChannelPageForGallery()) requested = true;
+        } else if (!photoFeed.isEmpty() && index == 0 && !requestedCloudChannelPages.isEmpty()) {
+            // The newest edge is normally complete; wait for an active history page before retrying.
+            requested = loadingMoreFiles || !loadingCloudChannelPages.isEmpty();
+        }
+        if (requested) Toast.makeText(this, tx("আরও ছবি লোড হচ্ছে…"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void displayPhotoInViewer(PhotoViewerState viewer, TdlibClient.StoredFile file) {
+        if (viewer == null || file == null || !viewer.dialog.isShowing()) return;
+        String oldKey = photoMessageKey(viewer.file);
+        openPhotoViewers.remove(oldKey, viewer);
+        viewer.generation++;
+        viewer.file = file;
+        viewer.previewFileId = file.thumbnailFileId > 0 ? file.thumbnailFileId : file.fileId;
+        viewer.previewKey = previewKeyFor(file);
+        viewer.fullResolutionLoaded = false;
+        viewer.retrying = false;
+        viewer.automaticRetryUsed = false;
+        viewer.loading.setOnClickListener(null);
+        viewer.loading.setClickable(false);
+
+        Bitmap preview = thumbnails.get(viewer.previewKey);
+        viewer.image.setImageBitmap(preview);
+        viewer.loading.setText(tx(preview == null ? "ছবি লোড হচ্ছে…" : "উচ্চ মানের ছবি লোড হচ্ছে…"));
+        viewer.loading.setVisibility(preview == null ? View.VISIBLE : View.GONE);
+        openPhotoViewers.put(photoMessageKey(file), viewer);
+        updatePhotoViewerControls(viewer);
+
+        File cachedPreview = findCachedPreviewFile(viewer.previewKey);
+        if (preview == null && cachedPreview.isFile()) loadPreviewIntoViewer(viewer, cachedPreview, viewer.generation);
+        if (file.thumbnailFileId > 0 && preview == null) session.downloadThumbnail(file.thumbnailFileId);
+        File cached = cachedOpenFile(file);
+        if (isUsableCachedFile(file, cached)) loadCachedFullPhoto(viewer, cached, viewer.generation);
+        else requestFullPhoto(viewer, file);
     }
 
     private void launchFileAction(File file, String name, String mimeType, String action) {
@@ -3501,7 +3902,9 @@ public final class MainActivity extends Activity {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
         int sample = 1;
         long pixels = (long) bounds.outWidth * bounds.outHeight;
-        while (pixels / ((long) sample * sample) > 16_000_000L) sample *= 2;
+        // Keep full-screen decode below common low-memory phone limits while retaining
+        // enough detail for the dimensions most Android displays can actually show.
+        while (pixels / ((long) sample * sample) > 8_000_000L && sample < 64) sample *= 2;
         while (true) {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = sample;

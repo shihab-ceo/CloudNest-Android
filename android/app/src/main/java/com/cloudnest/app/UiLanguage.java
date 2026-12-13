@@ -109,6 +109,11 @@ final class UiLanguage {
         pair("ব্যাকআপ", "Backup");
         pair("সেটিংস", "Settings");
         pair("নির্বাচন বন্ধ করুন", "Exit selection");
+        pair("ছবি নির্বাচন করুন", "Select photo");
+        pair("নির্বাচন বাতিল করুন", "Deselect photo");
+        pair("অতিরিক্ত ফাইল অপশন", "More file options");
+        pair("আরও ছবি লোড হচ্ছে…", "Loading more photos…");
+        pair("উচ্চ মানের ছবি লোড হচ্ছে…", "Loading full-resolution photo…");
         pair("নির্বাচিত ফাইলের কাজ", "Selected file actions");
         pair("বাছাই করা ফোল্ডার", "Selected folders");
         pair("লোড হওয়া সব ছবি নির্বাচন করুন", "Select all loaded photos");

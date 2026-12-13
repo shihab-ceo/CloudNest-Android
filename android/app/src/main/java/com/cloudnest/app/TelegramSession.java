@@ -187,8 +187,11 @@ final class TelegramSession {
                             for (TdlibClient.StoredFile file : cachedFiles) if (file.chatId == chatId) channelExisting.add(file);
                             ArrayList<TdlibClient.StoredFile> nextFiles = new ArrayList<>();
                             for (TdlibClient.StoredFile file : cachedFiles) if (file.chatId != chatId) nextFiles.add(file);
-                            if (hasMore) nextFiles.addAll(mergeFiles(channelExisting, loaded == null ? new ArrayList<>() : loaded));
-                            else if (loaded != null) nextFiles.addAll(loaded);
+                            // A final/short TDLib page is not an authoritative replacement
+                            // for the channel index: history can be interrupted or return a
+                            // short boundary page. Keep the known index and let explicit
+                            // Telegram deletion updates remove messages from it.
+                            nextFiles.addAll(mergeFiles(channelExisting, loaded == null ? new ArrayList<>() : loaded));
                             cachedFiles = filterSavedMessagesFiles(nextFiles);
                             files = new ArrayList<>(cachedFiles);
                         }
@@ -230,6 +233,7 @@ final class TelegramSession {
                     files = filterDeletedFiles(files);
                     folders = filterDeletedFolders(folders);
                 }
+                for (TdlibClient.Listener listener : listeners) listener.onMessagesDeleted(messageIds);
             }
 
             @Override public void onFileDownloaded(int fileId, String path) {

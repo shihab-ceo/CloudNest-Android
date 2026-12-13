@@ -306,18 +306,32 @@ final class TdlibClient {
             reloadFilesRequested.set(true);
             return;
         }
+        // A refresh starts at the newest message. Reset the paging cursor too;
+        // otherwise the next older-page request can jump to a stale, much older
+        // cursor and mark history complete after showing only the newest items.
+        oldestLoadedMessageId = 0;
+        hasMoreHistory = true;
         loadHistoryPage(0, false);
     }
 
     void loadMoreFiles() {
-        if (savedMessagesChatId == 0 || !hasMoreHistory) return;
+        if (savedMessagesChatId == 0) return;
+        if (!hasMoreHistory) {
+            // Keep MainActivity's loading state synchronized if its cached hint
+            // outlives the live TDLib history cursor.
+            notifyFilesLoaded();
+            return;
+        }
         if (!loadingFiles.compareAndSet(false, true)) {
             loadMoreFilesRequested.set(true);
             return;
         }
         long cursor = oldestLoadedMessageId;
         if (cursor == 0) {
-            loadingFiles.set(false);
+            // A cached-list callback can request pagination before the first live
+            // history response has established its cursor. Restart at the newest
+            // edge instead of returning silently and leaving the UI stuck loading.
+            loadHistoryPage(0, false);
             return;
         }
         loadHistoryPage(cursor, true);
@@ -349,6 +363,12 @@ final class TdlibClient {
                 return;
             }
             if (olderPage && !state.hasMore) return;
+            if (!olderPage) {
+                // Refresh the cursor before the next auto-pagination request.
+                // Keep the cached files visible while the first page is fetched.
+                state.oldestMessageId = 0;
+                state.hasMore = true;
+            }
             state.loading = true;
             cursor = olderPage ? state.oldestMessageId : 0;
         }
@@ -762,6 +782,12 @@ final class TdlibClient {
         put(body, "only_local", false);
         send("getChatHistory", body, messages -> {
             if ("error".equals(messages.optString("@type"))) {
+                // Release the UI's paging spinner and let an explicit pull-to-refresh
+                // retry this transient Telegram/network failure. Do not discard the
+                // already indexed messages.
+                hasMoreHistory = false;
+                notifyFilesLoaded();
+                listener.onError(safeTelegramError(messages.optString("message", "")));
                 finishHistoryLoad();
                 return;
             }

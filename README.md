@@ -8,6 +8,7 @@ CloudNest is a standalone Android app project. It does not open or depend on the
 - Native Android phone-number, Telegram-selected verification-code, and 2-Step Verification screens are wired to Telegram's official TDLib client library.
 - The native storage UI has Photos, Files, Backup, and Settings screens, with a timeline grid, Telegram-backed folders, upload/download, rename, and move actions.
 - Automatic backup scans only folders selected through Android's system folder picker. It uses WorkManager, a visible progress notification, persisted read access, duplicate checks, Original Quality or Storage Saver, and Wi-Fi-only backup by default. Users can separately allow mobile data; the option is off by default.
+- The Photos gallery retains known Telegram media across partial history callbacks, resumes pagination after Android pauses the screen, and preserves a cached preview when full-resolution image loading needs a retry.
 - The UI and background-work code are implemented locally; live account, Wi-Fi transition, large-file, and device-vendor background behavior still need hands-on verification before public release.
 - App-level Telegram API credentials are developer build configuration. End users should not be asked to supply them.
 - The app must not say a code was sent unless TDLib reports Telegram's actual authorization state.
@@ -38,7 +39,7 @@ The debug APK is created under `android/app/build/outputs/apk/debug/`. A success
 
 ## Download the app
 
-The current testing build is **0.3.27** (versionCode 30). Download the **[universal APK](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.27/CloudNest-0.3.27-universal-debug.apk)** for most phones and Android Studio emulators; it includes both ARM64 and x86_64 TDLib libraries. Separate [ARM64 phone](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.27/CloudNest-0.3.27-arm64-debug.apk) and [x86_64 emulator](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.27/CloudNest-0.3.27-x86_64-debug.apk) APKs are also available. See the [v0.3.27 GitHub Release](https://github.com/shihab-ceo/CloudNest-Android/releases/tag/v0.3.27) for all downloads.
+The current testing build is **0.3.35** (versionCode 38). Download the **[universal APK](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-universal-debug.apk)** for phones and Android Studio emulators; it includes both ARM64 and x86_64 TDLib libraries. Separate [ARM64 phone](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-arm64-debug.apk) and [x86_64 emulator](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-x86_64-debug.apk) APKs are also available. See the [v0.3.35 GitHub Release](https://github.com/shihab-ceo/CloudNest-Android/releases/tag/v0.3.35) for all downloads.
 
 This is a testing build; install and verify it with your own Telegram account before relying on background backup. Background timing depends on Android, the network, and the selected document provider.
 
