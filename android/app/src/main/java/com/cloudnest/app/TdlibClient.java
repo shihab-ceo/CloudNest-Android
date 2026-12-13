@@ -52,14 +52,20 @@ final class TdlibClient {
     interface OperationCallback { void onComplete(boolean success, String message); }
     interface UploadCallback { void onComplete(boolean success, int fileId, String message); }
     interface FolderCallback { void onComplete(boolean success, StoredFolder folder, String message); }
+    interface InviteLinkCallback { void onComplete(boolean success, String inviteLink, String message); }
 
     static final class StoredFolder {
         final String id;
         final String name;
         final long messageId;
         final long createdAt;
+        final boolean isBroadcastChannel;
         StoredFolder(String id, String name, long messageId, long createdAt) {
+            this(id, name, messageId, createdAt, false);
+        }
+        StoredFolder(String id, String name, long messageId, long createdAt, boolean isBroadcastChannel) {
             this.id = id; this.name = name; this.messageId = messageId; this.createdAt = createdAt;
+            this.isBroadcastChannel = isBroadcastChannel;
         }
         boolean isTelegramChannel() { return id != null && id.startsWith("tg:"); }
         long telegramChatId() {
@@ -426,12 +432,12 @@ final class TdlibClient {
     private List<StoredFolder> snapshotCloudNestFolders() {
         ArrayList<StoredFolder> folders = new ArrayList<>();
         for (TelegramChat chat : shareChatsById.values()) {
-            if (!chat.isChannel || !chat.title.regionMatches(true, 0, TGDRIVE_FOLDER_PREFIX, 0, TGDRIVE_FOLDER_PREFIX.length())) continue;
+            if (!chat.title.regionMatches(true, 0, TGDRIVE_FOLDER_PREFIX, 0, TGDRIVE_FOLDER_PREFIX.length())) continue;
             String name = chat.title.substring(TGDRIVE_FOLDER_PREFIX.length()).trim();
             if (name.isEmpty()) continue;
             cloudNestChannelIds.add(chat.chatId);
             cloudNestChannelHistory.computeIfAbsent(chat.chatId, ignored -> new ChannelHistoryState());
-            folders.add(new StoredFolder("tg:" + chat.chatId, name, 0, chat.lastMessageAt));
+            folders.add(new StoredFolder("tg:" + chat.chatId, name, 0, chat.lastMessageAt, chat.isChannel));
         }
         folders.sort(Comparator.comparing(folder -> folder.name.toLowerCase(Locale.ROOT)));
         return folders;
@@ -453,14 +459,16 @@ final class TdlibClient {
         JSONObject body = new JSONObject();
         put(body, "title", TGDRIVE_FOLDER_PREFIX + cleanName);
         put(body, "is_forum", false);
-        put(body, "is_channel", true);
+        // CloudNest folders are private, normal supergroups so files are ordinary
+        // Telegram messages and members can see the same history in Telegram.
+        put(body, "is_channel", false);
         put(body, "description", "CloudNest private file storage");
         put(body, "location", JSONObject.NULL);
         put(body, "message_auto_delete_time", 0);
         put(body, "for_import", false);
         send("createNewSupergroupChat", body, response -> {
             if (!"chat".equals(response.optString("@type", ""))) {
-                callback.onComplete(false, null, safeTelegramError(response.optString("message", "Telegram channel তৈরি করা যায়নি।")));
+                callback.onComplete(false, null, safeTelegramError(response.optString("message", "Telegram private group তৈরি করা যায়নি।")));
                 return;
             }
             rememberShareChat(response);
@@ -470,7 +478,76 @@ final class TdlibClient {
             cloudNestChannelHistory.putIfAbsent(chatId, new ChannelHistoryState());
             cloudNestFoldersRequested.set(true);
             publishCloudNestFolders("");
-            callback.onComplete(true, folder, "Telegram channel-এ ফোল্ডার তৈরি হয়েছে।");
+            callback.onComplete(true, folder, "Telegram private group-এ ফোল্ডার তৈরি হয়েছে।");
+        }, true);
+    }
+
+    void getCloudNestFolderInviteLink(String folderId, String folderName, InviteLinkCallback callback) {
+        if (!running.get() || !"authorizationStateReady".equals(lastState)) {
+            callback.onComplete(false, "", "Telegram-এ লগ ইন করা নেই।");
+            return;
+        }
+        long chatId = 0;
+        if (folderId != null && folderId.startsWith("tg:")) {
+            try { chatId = Long.parseLong(folderId.substring(3)); } catch (NumberFormatException ignored) { }
+        }
+        if (chatId == 0 || !cloudNestChannelIds.contains(chatId) || selfUserId == 0) {
+            callback.onComplete(false, "", "Telegram group পাওয়া যায়নি। Files তালিকা refresh করে আবার চেষ্টা করুন।");
+            return;
+        }
+        final long targetChatId = chatId;
+        JSONObject body = new JSONObject();
+        put(body, "chat_id", targetChatId);
+        put(body, "creator_user_id", selfUserId);
+        put(body, "is_revoked", false);
+        put(body, "offset_date", 0);
+        put(body, "offset_invite_link", "");
+        put(body, "limit", 100);
+        send("getChatInviteLinks", body, response -> {
+            if ("error".equals(response.optString("@type", ""))) {
+                callback.onComplete(false, "", safeTelegramError(response.optString("message", "Group invite link পড়া যায়নি।")));
+                return;
+            }
+            org.json.JSONArray links = response.optJSONArray("invite_links");
+            String reusableLink = "";
+            if (links != null) {
+                long now = System.currentTimeMillis() / 1000L;
+                for (int i = 0; i < links.length(); i++) {
+                    JSONObject link = links.optJSONObject(i);
+                    if (link == null || link.optBoolean("is_revoked") || !link.optBoolean("creates_join_request")) continue;
+                    long expires = link.optLong("expiration_date");
+                    long limit = link.optLong("member_limit");
+                    if (expires > 0 && expires <= now) continue;
+                    if (limit > 0 && link.optLong("member_count") >= limit) continue;
+                    String candidate = link.optString("invite_link", "");
+                    if (candidate.isEmpty()) continue;
+                    if (link.optBoolean("is_primary")) { reusableLink = candidate; break; }
+                    if (reusableLink.isEmpty()) reusableLink = candidate;
+                }
+            }
+            if (!reusableLink.isEmpty()) {
+                callback.onComplete(true, reusableLink, "");
+                return;
+            }
+            JSONObject create = new JSONObject();
+            put(create, "chat_id", targetChatId);
+            String inviteName = "CloudNest " + (folderName == null || folderName.trim().isEmpty() ? "folder" : folderName.trim());
+            int inviteCodePoints = inviteName.codePointCount(0, inviteName.length());
+            if (inviteCodePoints > 32) inviteName = inviteName.substring(0, inviteName.offsetByCodePoints(0, 32));
+            put(create, "name", inviteName);
+            put(create, "expiration_date", 0);
+            put(create, "member_limit", 0);
+            // Keep the group private: link holders must be approved by its admin.
+            put(create, "creates_join_request", true);
+            send("createChatInviteLink", create, created -> {
+                if ("error".equals(created.optString("@type", ""))) {
+                    callback.onComplete(false, "", safeTelegramError(created.optString("message", "Group invite link তৈরি করা যায়নি।")));
+                    return;
+                }
+                String invite = created.optString("invite_link", "");
+                if (invite.isEmpty()) callback.onComplete(false, "", "Telegram invite link ফেরত দেয়নি।");
+                else callback.onComplete(true, invite, "");
+            }, true);
         }, true);
     }
 
@@ -502,8 +579,13 @@ final class TdlibClient {
 
     private StoredFolder findCloudNestFolder(String name) {
         if (name == null || name.isEmpty()) return null;
-        for (StoredFolder folder : snapshotCloudNestFolders()) if (folder.name.equalsIgnoreCase(name)) return folder;
-        return null;
+        StoredFolder legacyChannel = null;
+        for (StoredFolder folder : snapshotCloudNestFolders()) {
+            if (!folder.name.equalsIgnoreCase(name)) continue;
+            if (!folder.isBroadcastChannel) return folder;
+            if (legacyChannel == null) legacyChannel = folder;
+        }
+        return legacyChannel;
     }
 
     private StoredFolder findCloudNestFolderById(String id, List<StoredFolder> folders) {

@@ -11,3 +11,4 @@ android/.idea/
 *.jks
 *.keystore
 outputs/*.apk
+android/outputs/*.apk

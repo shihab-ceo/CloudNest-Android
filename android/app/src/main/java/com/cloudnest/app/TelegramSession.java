@@ -457,6 +457,12 @@ final class TelegramSession {
         current.ensureCloudNestFolder(name, preferredFolderId, callback);
     }
 
+    void getCloudNestFolderInviteLink(String folderId, String folderName, TdlibClient.InviteLinkCallback callback) {
+        TdlibClient current = client;
+        if (current == null) { callback.onComplete(false, "", "Telegram session প্রস্তুত নয়।"); return; }
+        current.getCloudNestFolderInviteLink(folderId, folderName, callback);
+    }
+
     void loadShareChats() {
         TdlibClient current = client;
         if (current != null) current.loadShareChats();

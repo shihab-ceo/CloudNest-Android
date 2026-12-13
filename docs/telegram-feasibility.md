@@ -15,7 +15,7 @@ The app uses Telegram's official TDLib client library for MTProto and login-stat
 
 ## Build and validation
 
-TDLib's official native Android libraries for `arm64-v8a` and `x86_64` are packaged with its Java JSON wrapper. The app uses Saved Messages and lists up to 10,000 recent messages, showing only CloudNest-tagged files and folder markers. It includes Photos/Drive screens and opt-in user-selected-folder backup. A real-device verification still needs the user's own Telegram account and actual Wi-Fi/background tests. Do not claim a test passed unless it has been performed.
+TDLib's official native Android libraries for `arm64-v8a` and `x86_64` are packaged with its Java JSON wrapper. The Files home lists CloudNest folders, with each newly created folder mapped to a private Telegram supergroup; the chat history is the folder's file store. Existing `[TGDrive]` broadcast channels remain readable. Per-folder invite links use Telegram join-request approval and are generated only when requested inside the folder. Photos and legacy Saved Messages items remain in the history index. A real-device verification still needs the user's own Telegram account and actual group, upload/download, and Wi-Fi/background tests. Do not claim a test passed unless it has been performed.
 
 The first storage release must explicitly identify its Telegram chat/message storage model and validate uploads, listing, download, deletion, migration, account switching, and restore. Telegram limits apply, so never claim “unlimited” storage. Original Quality preserves the source bytes; Storage Saver may alter media and must communicate that. Optional Private Vault encryption occurs on-device before upload and requires a recovery plan for the user's key.
 

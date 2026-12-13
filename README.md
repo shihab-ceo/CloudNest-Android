@@ -12,7 +12,7 @@ CloudNest is a standalone Android app project. It does not open or depend on the
 - The UI and background-work code are implemented locally; live account, Wi-Fi transition, large-file, and device-vendor background behavior still need hands-on verification before public release.
 - App-level Telegram API credentials are developer build configuration. End users should not be asked to supply them.
 - The app must not say a code was sent unless TDLib reports Telegram's actual authorization state.
-- Folder organization is stored as CloudNest markers alongside documents in Telegram Saved Messages; it is not a native Telegram folder structure. Current folder organization is one level deep.
+- The Files home shows folders only. Each newly created folder creates a private Telegram supergroup titled with the `[TGDrive]` marker plus the folder name; uploads and automatic backups for that folder go into that group's message history. Its invite link is exposed only from inside that folder and uses Telegram join requests. Existing `[TGDrive]` broadcast channels remain readable for compatibility and are not migrated automatically.
 - There is no unlimited-storage promise. Telegram controls account, file-size, and service limits.
 
 ## Configure the app-level Telegram credentials
@@ -39,7 +39,7 @@ The debug APK is created under `android/app/build/outputs/apk/debug/`. A success
 
 ## Download the app
 
-The current testing build is **0.3.35** (versionCode 38). Download the **[universal APK](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-universal-debug.apk)** for phones and Android Studio emulators; it includes both ARM64 and x86_64 TDLib libraries. Separate [ARM64 phone](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-arm64-debug.apk) and [x86_64 emulator](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.35/CloudNest-0.3.35-x86_64-debug.apk) APKs are also available. See the [v0.3.35 GitHub Release](https://github.com/shihab-ceo/CloudNest-Android/releases/tag/v0.3.35) for all downloads.
+The latest testing release is **0.3.39** (versionCode 42). Download the **[universal APK](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.39/CloudNest-0.3.39-universal-debug.apk)** for phones and Android Studio emulators; it includes both ARM64 and x86_64 TDLib libraries. Separate [ARM64 phone](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.39/CloudNest-0.3.39-arm64-debug.apk) and [x86_64 emulator](https://github.com/shihab-ceo/CloudNest-Android/releases/download/v0.3.39/CloudNest-0.3.39-x86_64-debug.apk) APKs are also available. See the [v0.3.39 GitHub Release](https://github.com/shihab-ceo/CloudNest-Android/releases/tag/v0.3.39) for those downloads.
 
 This is a testing build; install and verify it with your own Telegram account before relying on background backup. Background timing depends on Android, the network, and the selected document provider.
 
@@ -56,7 +56,7 @@ The next-session handoff note is in `CLOUDNEST-NEXT-SESSION.md`.
 
 ## Current implementation notes
 
-- The Drive list reads up to 10,000 recent Saved Messages entries and displays only CloudNest-tagged files/folder markers.
+- The Files home lists recognized Telegram storage groups/channels; opening a folder reads that chat's Telegram message history and shows its files. Photos and legacy Saved Messages items continue to use the Telegram history index.
 - Photos incrementally walks the Telegram media history while the screen is active and uses a bounded private on-device thumbnail cache.
 - Storage Saver currently reduces JPEG photographs to a maximum 2048-pixel edge at JPEG quality 82 when the result is smaller. Other formats and video remain unchanged.
 - Android may delay background work. WorkManager periodic scans have a 15-minute minimum interval, and force-stop, battery restrictions, offline periods, and some document providers can delay change detection.

@@ -68,8 +68,12 @@ final class StorageMetadataCache {
             JSONArray folderRows = root.optJSONArray("folders");
             if (folderRows != null) for (int i = 0; i < folderRows.length(); i++) {
                 JSONObject row = folderRows.optJSONObject(i);
-                if (row != null) folders.add(new TdlibClient.StoredFolder(row.optString("id"), row.optString("name"),
-                        row.optLong("messageId"), row.optLong("createdAt")));
+                if (row != null) {
+                    boolean legacyChannel = row.has("isBroadcastChannel")
+                            ? row.optBoolean("isBroadcastChannel", false) : row.optString("id").startsWith("tg:");
+                    folders.add(new TdlibClient.StoredFolder(row.optString("id"), row.optString("name"),
+                            row.optLong("messageId"), row.optLong("createdAt"), legacyChannel));
+                }
             }
             ArrayList<TdlibClient.StoredFile> files = new ArrayList<>();
             JSONArray fileRows = root.optJSONArray("files");
@@ -98,6 +102,7 @@ final class StorageMetadataCache {
                 JSONObject row = new JSONObject();
                 row.put("id", folder.id); row.put("name", folder.name);
                 row.put("messageId", folder.messageId); row.put("createdAt", folder.createdAt);
+                row.put("isBroadcastChannel", folder.isBroadcastChannel);
                 folderRows.put(row);
             }
             JSONArray fileRows = new JSONArray();

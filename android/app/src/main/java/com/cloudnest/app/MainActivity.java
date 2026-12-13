@@ -743,7 +743,8 @@ public final class MainActivity extends Activity {
         if (first.size() != second.size()) return false;
         for (int i = 0; i < first.size(); i++) {
             TdlibClient.StoredFolder a = first.get(i), b = second.get(i);
-            if (!a.id.equals(b.id) || !a.name.equals(b.name) || a.messageId != b.messageId) return false;
+            if (!a.id.equals(b.id) || !a.name.equals(b.name) || a.messageId != b.messageId
+                    || a.isBroadcastChannel != b.isBroadcastChannel) return false;
         }
         return true;
     }
@@ -1124,7 +1125,7 @@ public final class MainActivity extends Activity {
             buildFloatingPhotoActions(contentFrame);
         }
 
-        if (!"activity".equals(activePage)) {
+        if (!"activity".equals(activePage) && !("drive".equals(activePage) && currentFolderId.isEmpty())) {
             TextView fab = new TextView(this);
             fab.setText("+");
             fab.setTextSize(31);
@@ -1799,83 +1800,88 @@ public final class MainActivity extends Activity {
 
     private void renderDrive() {
         driveGridReady = false;
-        FileCategory selectedCategory = findFileCategory(currentFileCategory);
-        addSectionTitle(selectedCategory == null ? "My Drive" : selectedCategory.label,
-                selectedCategory == null ? "Telegram Saved Messages এবং CloudNest folders-এ থাকা আপনার ফাইল।"
-                        : "Telegram storage-এর এই category-র সব ফাইল।");
+        currentFileCategory = "";
+        boolean folderOpen = !currentFolderId.isEmpty();
+        String openedFolderName = folderOpen ? folderName(currentFolderId) : "";
+        addSectionTitle(folderOpen ? openedFolderName : "ফোল্ডার",
+                folderOpen ? "এই Telegram private group-এ থাকা ফাইলগুলো।"
+                        : "প্রতিটি folder-এর নিজস্ব Telegram private group আছে।");
         if (!pageMessage.isEmpty()) addBanner(pageMessage);
-        LinearLayout summary = makeCard();
-        summary.setGravity(Gravity.CENTER_VERTICAL);
-        TextView cloud = new TextView(this);
-        cloud.setText("☁"); cloud.setTextSize(26); cloud.setTextColor(PRIMARY);
-        summary.addView(cloud, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        LinearLayout info = new LinearLayout(this); info.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(this); title.setText("Telegram CloudNest Storage"); title.setTextColor(TEXT); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD); title.setTextSize(14);
-        TextView subtitle = new TextView(this); subtitle.setText("CloudNest channels এবং পুরোনো Saved Messages"); subtitle.setTextColor(MUTED); subtitle.setTextSize(12);
-        info.addView(title); info.addView(subtitle);
-        summary.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView refresh = new TextView(this); refresh.setText("↻"); refresh.setTextSize(23); refresh.setTextColor(PRIMARY); refresh.setGravity(Gravity.CENTER);
-        refresh.setOnClickListener(v -> refreshFileList());
-        summary.addView(refresh, new LinearLayout.LayoutParams(dp(36), dp(44)));
-        addCardView(summary);
-
-        if (selectedCategory != null) {
+        if (!folderOpen) {
+            addDriveFolderGrid();
+            if (remoteFolders.isEmpty()) {
+                addEmptyState("এখনো কোনো folder নেই", "New Folder tile থেকে নাম দিন। Telegram-এ ওই নামের private group তৈরি হবে।");
+            } else {
+                boolean hasVisibleFolder = false;
+                for (TdlibClient.StoredFolder folder : remoteFolders) hasVisibleFolder |= matchesText(folder.name);
+                if (!hasVisibleFolder) {
+                    addEmptyState("কোনো folder মেলেনি", "Search লেখা মুছে আবার চেষ্টা করুন।");
+                }
+            }
+            return;
+        } else {
             TextView breadcrumb = new TextView(this);
-            breadcrumb.setText("‹  " + tx("Files") + "  /  " + tx(selectedCategory.label));
-            breadcrumb.setTextColor(PRIMARY); breadcrumb.setTextSize(14);
-            breadcrumb.setPadding(dp(4), dp(12), dp(4), dp(8));
-            breadcrumb.setOnClickListener(v -> {
-                currentFileCategory = "";
-                driveLimit = DRIVE_BATCH_SIZE;
-                renderApp();
-            });
-            page.addView(breadcrumb);
-        } else if (!currentFolderId.isEmpty()) {
-            TextView breadcrumb = new TextView(this);
-            breadcrumb.setText("‹  My Drive  /  " + folderName(currentFolderId));
+            breadcrumb.setText("‹  " + tx("Folders") + "  /  " + openedFolderName);
             breadcrumb.setTextColor(PRIMARY); breadcrumb.setTextSize(14);
             breadcrumb.setPadding(dp(4), dp(12), dp(4), dp(12));
             breadcrumb.setOnClickListener(v -> { currentFolderId = ""; renderApp(); });
             page.addView(breadcrumb);
-        } else {
-            addText("Categories", 15, TEXT, true, 12, 4);
-            addFileCategoryGrid();
-            addText("Folders", 14, MUTED, true, 12, 4);
-            for (TdlibClient.StoredFolder folder : remoteFolders) {
-                if (matchesText(folder.name)) addFolderRow(folder);
-            }
         }
+        TdlibClient.StoredFolder openedFolder = findRemoteFolder(currentFolderId);
+        if (openedFolder != null) addFolderGroupLinkCard(openedFolder);
         driveFeed = buildDriveFeed();
         totalDriveCount = driveFeed.size();
         driveRenderedCount = 0;
         driveLimit = DRIVE_BATCH_SIZE;
         driveLoadHint = null;
-        if (selectedCategory != null) {
-            addText(tx("Loaded files: ") + totalDriveCount, 12, MUTED, false, 4, 4);
-            addText("Files", 14, MUTED, true, 8, 4);
-            if (driveFeed.isEmpty() && (hasMoreFilesToLoad || hasMoreCloudChannelMedia())) {
-                updateDriveLoadHint();
-                postLoadMoreIfNearEnd();
-                return;
-            }
-            if (driveFeed.isEmpty()) {
-                addEmptyState("এই ক্যাটাগরিতে কোনো ফাইল নেই", "Telegram storage-এ এই ধরনের কোনো ফাইল নেই।");
-                updateDriveLoadHint();
-                return;
-            }
-        } else {
-            addText(currentFolderId.isEmpty() ? "Files" : "Files in " + folderName(currentFolderId), 14, MUTED, true, 12, 4);
-        }
-        if (driveFeed.isEmpty() && (currentFolderId.isEmpty() ? remoteFolders.isEmpty() : true)
-                && !hasMoreCloudChannelMedia() && !hasMoreFilesToLoad) {
-            addEmptyState("এখানে কোনো ফাইল নেই", "নীল + বোতাম থেকে ফাইল আপলোড বা নতুন ফোল্ডার তৈরি করুন।");
+        addText("Files in " + openedFolderName, 14, MUTED, true, 12, 4);
+        if (driveFeed.isEmpty() && !currentFolderHasMoreCloudFiles()) {
+            addEmptyState("এই folder-এ কোনো ফাইল নেই", "এই folder খুলে + বোতাম থেকে ফাইল আপলোড করুন অথবা Backup থেকে folder backup চালু করুন।");
             updateDriveLoadHint();
-            postLoadMoreIfNearEnd();
             return;
         }
         driveGridReady = true;
         appendDriveBatch();
         postLoadMoreIfNearEnd();
+    }
+
+    private TdlibClient.StoredFolder findRemoteFolder(String id) {
+        for (TdlibClient.StoredFolder folder : remoteFolders) if (folder.id.equals(id)) return folder;
+        return null;
+    }
+
+    private void addFolderGroupLinkCard(TdlibClient.StoredFolder folder) {
+        LinearLayout card = makeCard();
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = new TextView(this);
+        icon.setText("🔒"); icon.setTextSize(21); icon.setGravity(Gravity.CENTER);
+        card.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(48)));
+        LinearLayout labels = new LinearLayout(this); labels.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this); title.setText(folder.isBroadcastChannel ? "Telegram folder channel" : "Private Telegram group"); title.setTextColor(TEXT); title.setTypeface(Typeface.DEFAULT, Typeface.BOLD); title.setTextSize(13);
+        TextView detail = new TextView(this); detail.setText("Link এই folder-এর ভিতর থেকেই নিন"); detail.setTextColor(MUTED); detail.setTextSize(11);
+        labels.addView(title); labels.addView(detail);
+        card.addView(labels, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView linkButton = new TextView(this);
+        linkButton.setText("↗  Folder link"); linkButton.setTextColor(PRIMARY); linkButton.setTextSize(12);
+        linkButton.setGravity(Gravity.CENTER); linkButton.setPadding(dp(8), 0, dp(4), 0);
+        linkButton.setOnClickListener(v -> session.getCloudNestFolderInviteLink(folder.id, folder.name,
+                (success, inviteLink, result) -> runOnUiThread(() -> {
+                    if (!success) { showError(result); return; }
+                    EditText link = new EditText(this);
+                    link.setText(inviteLink); link.setTextIsSelectable(true); link.setSingleLine(false);
+                    link.setFocusable(false); link.setTextColor(TEXT);
+                    new AlertDialog.Builder(this).setTitle(folder.name + " group link")
+                            .setMessage(tx("লিংকধারী ব্যক্তির যোগদানের অনুরোধ Telegram-এ আপনাকে অনুমোদন করতে হবে।"))
+                            .setView(link)
+                            .setNegativeButton(tx("বন্ধ করুন"), null)
+                            .setPositiveButton(tx("লিংক কপি করুন"), (dialog, which) -> {
+                                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText(folder.name, inviteLink));
+                                Toast.makeText(this, tx("Group link কপি হয়েছে"), Toast.LENGTH_SHORT).show();
+                            }).show();
+                })));
+        card.addView(linkButton, new LinearLayout.LayoutParams(-2, dp(48)));
+        addCardView(card);
     }
 
     private List<TdlibClient.StoredFile> buildDriveFeed() {
@@ -1889,6 +1895,74 @@ public final class MainActivity extends Activity {
         }
         Collections.sort(result, (a, b) -> Long.compare(b.createdAt, a.createdAt));
         return result;
+    }
+
+    private void addDriveFolderGrid() {
+        LinearLayout row = null;
+        int column = 0;
+        row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(makeDriveFolderTile(null), driveFolderTileParams(true));
+        column = 1;
+        for (TdlibClient.StoredFolder folder : remoteFolders) {
+            if (!matchesText(folder.name)) continue;
+            if (column >= 2) {
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+                rowParams.bottomMargin = dp(2);
+                page.addView(row, rowParams);
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                column = 0;
+            }
+            row.addView(makeDriveFolderTile(folder), driveFolderTileParams(false));
+            column++;
+        }
+        if (column < 2) {
+            View spacer = new View(this);
+            row.addView(spacer, driveFolderTileParams(true));
+        }
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.bottomMargin = dp(2);
+        page.addView(row, rowParams);
+    }
+
+    private LinearLayout.LayoutParams driveFolderTileParams(boolean firstColumn) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(104), 1f);
+        params.setMargins(firstColumn ? 0 : dp(4), dp(3), dp(4), dp(5));
+        return params;
+    }
+
+    private View makeDriveFolderTile(TdlibClient.StoredFolder folder) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(8), dp(7), dp(8), dp(7));
+        tile.setBackground(rounded(SURFACE, 14, DIVIDER));
+        TextView icon = new TextView(this);
+        icon.setText(folder == null ? "+" : "📁");
+        icon.setTextColor(folder == null ? PRIMARY : TEXT);
+        icon.setTextSize(folder == null ? 32 : 26);
+        icon.setGravity(Gravity.CENTER);
+        tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(40)));
+        TextView label = new TextView(this);
+        label.setText(folder == null ? "নতুন ফোল্ডার" : folder.name);
+        label.setTextColor(TEXT);
+        label.setTextSize(12);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.addView(label, new LinearLayout.LayoutParams(-1, dp(34)));
+        if (folder == null) {
+            tile.setOnClickListener(v -> promptCreateFolder());
+            tile.setContentDescription(tx("নতুন ফোল্ডার তৈরি"));
+        } else {
+            tile.setOnClickListener(v -> { currentFolderId = folder.id; currentFileCategory = ""; renderApp(); });
+            tile.setContentDescription(folder.name);
+        }
+        return tile;
     }
 
     private FileCategory findFileCategory(String id) {
@@ -1995,7 +2069,9 @@ public final class MainActivity extends Activity {
     }
 
     private void updateDriveLoadHint() {
-        boolean needed = driveRenderedCount < totalDriveCount || hasMoreFilesToLoad || loadingMoreFiles;
+        boolean folderChatView = currentFolderId.startsWith("tg:");
+        boolean hasMoreInView = folderChatView ? currentFolderHasMoreCloudFiles() : hasMoreFilesToLoad || loadingMoreFiles;
+        boolean needed = driveRenderedCount < totalDriveCount || hasMoreInView;
         if (!needed) {
             if (driveLoadHint != null) page.removeView(driveLoadHint);
             driveLoadHint = null;
@@ -2010,8 +2086,22 @@ public final class MainActivity extends Activity {
             page.addView(driveLoadHint);
         }
         driveLoadHint.setText(tx(driveRenderedCount < totalDriveCount ? "নিচে স্ক্রল করলে আরও ফাইল আসবে"
-                : loadingMoreFiles ? "Telegram থেকে পুরোনো ফাইল আনা হচ্ছে…"
+                : (loadingMoreFiles || (folderChatView && isCurrentFolderCloudPageLoading())) ? "Telegram থেকে পুরোনো ফাইল আনা হচ্ছে…"
                 : "নিচে স্ক্রল করলে আরও পুরোনো ফাইল আসবে"));
+    }
+
+    private boolean currentFolderHasMoreCloudFiles() {
+        if (!currentFolderId.startsWith("tg:")) return false;
+        try {
+            long chatId = Long.parseLong(currentFolderId.substring(3));
+            return cloudChannelsWithMore.contains(chatId) || loadingCloudChannelPages.contains(chatId);
+        } catch (NumberFormatException ignored) { return false; }
+    }
+
+    private boolean isCurrentFolderCloudPageLoading() {
+        if (!currentFolderId.startsWith("tg:")) return false;
+        try { return loadingCloudChannelPages.contains(Long.parseLong(currentFolderId.substring(3))); }
+        catch (NumberFormatException ignored) { return false; }
     }
 
     private void updateHistoryLoadHint() {
@@ -2022,12 +2112,14 @@ public final class MainActivity extends Activity {
     private void renderBackup() {
         addSectionTitle("Automatic Backup", "আপনি বেছে দেওয়া ফোল্ডার থেকেই নতুন ফাইল Telegram-এ যাবে।");
         if (!pageMessage.isEmpty()) addBanner(pageMessage);
+
+        LinearLayout automaticCard = createBackupSectionCard("ব্যাকআপ নিয়ন্ত্রণ");
         Switch enabled = new Switch(this);
         enabled.setText("স্বয়ংক্রিয় Backup");
         enabled.setTextColor(TEXT);
         enabled.setTextSize(15);
         enabled.setChecked(BackupSettings.isEnabled(this));
-        enabled.setPadding(dp(4), dp(8), dp(4), dp(8));
+        enabled.setPadding(dp(2), dp(4), dp(2), dp(4));
         enabled.setOnCheckedChangeListener((button, isChecked) -> {
             BackupSettings.setEnabled(this, isChecked);
             List<BackupStore.Source> sources = new BackupStore(this).getSources();
@@ -2046,13 +2138,13 @@ public final class MainActivity extends Activity {
             }
             renderStorageHome("");
         });
-        page.addView(enabled);
+        automaticCard.addView(enabled, backupCardChildParams(0, 0, 0, 4));
         Switch mobileData = new Switch(this);
         mobileData.setText("মোবাইল ডেটাতেও Backup অনুমতি দিন");
         mobileData.setTextColor(TEXT);
         mobileData.setTextSize(14);
         mobileData.setChecked(BackupSettings.isMobileDataAllowed(this));
-        mobileData.setPadding(dp(4), dp(5), dp(4), dp(4));
+        mobileData.setPadding(dp(2), dp(4), dp(2), dp(4));
         mobileData.setOnCheckedChangeListener((button, isChecked) -> {
             if (BackupSettings.isMobileDataAllowed(this) == isChecked) return;
             BackupSettings.setMobileDataAllowed(this, isChecked);
@@ -2069,27 +2161,39 @@ public final class MainActivity extends Activity {
             }
             renderStorageHome("");
         });
-        page.addView(mobileData);
-        addText("মোবাইল ডেটা ব্যবহার করলে আপনার অপারেটরের ডেটা চার্জ লাগতে পারে। এটি বন্ধ থাকলে ব্যাকআপ শুধু Wi-Fi-তে হবে।", 12, MUTED, false, 0, 8);
-        addText("মোবাইল ডেটা বন্ধ করলে নতুন upload আর শুরু হবে না; ইতিমধ্যে চলা একটি Telegram upload শেষ হতে পারে।", 12, MUTED, false, 0, 8);
-        addCard("ব্যাকআপের অবস্থা", BackupSettings.getStatus(this)
+        automaticCard.addView(mobileData, backupCardChildParams(0, 0, 0, 3));
+        addBackupCardText(automaticCard, "মোবাইল ডেটা ব্যবহার করলে আপনার অপারেটরের ডেটা চার্জ লাগতে পারে। এটি বন্ধ থাকলে ব্যাকআপ শুধু Wi-Fi-তে হবে।", 12, MUTED, false, 4, 3);
+        addBackupCardText(automaticCard, "মোবাইল ডেটা বন্ধ করলে নতুন upload আর শুরু হবে না; ইতিমধ্যে চলা একটি Telegram upload শেষ হতে পারে।", 12, MUTED, false, 0, 10);
+
+        LinearLayout statusCard = new LinearLayout(this);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(dp(11), dp(9), dp(11), dp(9));
+        statusCard.setBackground(rounded(PRIMARY_LIGHT, 10, DIVIDER));
+        TextView statusTitle = backupCardText("ব্যাকআপের অবস্থা", 13, TEXT, true);
+        statusCard.addView(statusTitle);
+        TextView statusBody = backupCardText(BackupSettings.getStatus(this)
                 + "\nশেষ সফল Backup: " + (BackupSettings.getLastSuccess(this) == 0 ? "এখনো হয়নি" : formatDate(BackupSettings.getLastSuccess(this)))
-                + "\nএই ফোনে সম্পন্ন: " + BackupSettings.getUploadedCount(this) + "টি ফাইল");
-        addText("Quality", 15, TEXT, true, 8, 6);
+                + "\nএই ফোনে সম্পন্ন: " + BackupSettings.getUploadedCount(this) + "টি ফাইল", 12, MUTED, false);
+        statusBody.setPadding(0, dp(5), 0, 0);
+        statusBody.setLineSpacing(dp(2), 1f);
+        statusCard.addView(statusBody);
+        automaticCard.addView(statusCard, backupCardChildParams(0, 4, 0, 0));
+
+        LinearLayout qualityCard = createBackupSectionCard("কোয়ালিটি");
         LinearLayout quality = new LinearLayout(this);
         quality.setOrientation(LinearLayout.HORIZONTAL);
         addChoice(quality, "Original Quality", "original");
         addChoice(quality, "Storage Saver", "saver");
-        page.addView(quality);
-        addText("Storage Saver-এ JPEG ছবি ছোট করা হয়; metadata ও quality বদলাতে পারে। অন্য format, ভিডিও ও অন্যান্য ফাইল অপরিবর্তিত থাকে।", 12, MUTED, false, 7, 4);
-        addText("Backup বন্ধ করলে পরের ফাইল শুরু হবে না। একটি Telegram upload চলতে থাকলে সেটি শেষ হতে পারে।", 12, MUTED, false, 0, 12);
+        qualityCard.addView(quality, backupCardChildParams(0, 2, 0, 8));
+        addBackupCardText(qualityCard, "Storage Saver-এ JPEG ছবি ছোট করা হয়; metadata ও quality বদলাতে পারে। অন্য format, ভিডিও ও অন্যান্য ফাইল অপরিবর্তিত থাকে।", 12, MUTED, false, 0, 5);
+        addBackupCardText(qualityCard, "Backup বন্ধ করলে পরের ফাইল শুরু হবে না। একটি Telegram upload চলতে থাকলে সেটি শেষ হতে পারে।", 12, MUTED, false, 0, 0);
 
-        addText("Backup folders", 16, TEXT, true, 12, 6);
+        LinearLayout foldersCard = createBackupSectionCard("ব্যাকআপ ফোল্ডার");
         List<BackupStore.Source> sources = new BackupStore(this).getSources();
-        if (sources.isEmpty()) addText("এখনো কোনো ফোল্ডার বাছাই করা নেই।", 14, MUTED, false, 0, 8);
-        for (BackupStore.Source source : sources) addBackupSourceRow(source);
-        addButton("＋  ফোল্ডার বাছাই করুন", v -> chooseBackupFolder());
-        addButtonSecondary("এখনই স্ক্যান করুন", v -> {
+        if (sources.isEmpty()) addBackupCardText(foldersCard, "এখনো কোনো ফোল্ডার বাছাই করা নেই।", 13, MUTED, false, 0, 8);
+        for (int i = 0; i < sources.size(); i++) addBackupSourceRow(foldersCard, sources.get(i), i == sources.size() - 1);
+        addBackupCardButton(foldersCard, "＋  ফোল্ডার বাছাই করুন", true, v -> chooseBackupFolder());
+        addBackupCardButton(foldersCard, "এখনই স্ক্যান করুন", false, v -> {
             if (!BackupSettings.isEnabled(this)) {
                 showError("আগে স্বয়ংক্রিয় Backup চালু করুন।");
                 return;
@@ -2099,6 +2203,53 @@ public final class MainActivity extends Activity {
             renderStorageHome("");
         });
         addCard("Android-এর সময়সূচি", "নতুন ফাইলের পরিবর্তন শনাক্ত হলে Android ব্যাকআপ কিউতে রাখে। ব্যাটারি, নেটওয়ার্ক ও Android-এর background নিয়মে এটি সঙ্গে সঙ্গে নাও চলতে পারে। Wi-Fi default; উপরের অনুমতি চালু করলে mobile data-তেও upload হবে। VPN চালু থাকলে VPN পাশ কাটিয়ে upload হবে না।");
+    }
+
+    private LinearLayout createBackupSectionCard(String title) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(13));
+        card.setBackground(rounded(SURFACE, 14, DIVIDER));
+        TextView heading = backupCardText(title, 15, TEXT, true);
+        heading.setPadding(0, 0, 0, dp(7));
+        card.addView(heading);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(12);
+        page.addView(card, params);
+        return card;
+    }
+
+    private TextView backupCardText(String text, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setLineSpacing(dp(2), 1f);
+        return view;
+    }
+
+    private void addBackupCardText(LinearLayout host, String text, int size, int color, boolean bold, int top, int bottom) {
+        TextView view = backupCardText(text, size, color, bold);
+        view.setPadding(0, dp(top), 0, dp(bottom));
+        host.addView(view, backupCardChildParams(0, 0, 0, 0));
+    }
+
+    private LinearLayout.LayoutParams backupCardChildParams(int left, int top, int right, int bottom) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(dp(left), dp(top), dp(right), dp(bottom));
+        return params;
+    }
+
+    private void addBackupCardButton(LinearLayout host, String label, boolean primary, View.OnClickListener click) {
+        TextView button = backupCardText(label, 14, primary ? Color.WHITE : PRIMARY, true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(44));
+        button.setPadding(dp(12), dp(9), dp(12), dp(9));
+        button.setBackground(rounded(primary ? PRIMARY : PRIMARY_LIGHT, 10, primary ? PRIMARY : DIVIDER));
+        button.setOnClickListener(click);
+        LinearLayout.LayoutParams params = backupCardChildParams(0, 0, 0, 8);
+        host.addView(button, params);
     }
 
     private void renderActivity() {
@@ -2471,9 +2622,14 @@ public final class MainActivity extends Activity {
 
     private void showCreateMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, tx("Upload file"));
-        menu.getMenu().add(0, 2, 1, tx("Create folder"));
-        menu.getMenu().add(0, 3, 2, tx("Back up a folder"));
+        if ("drive".equals(activePage)) {
+            if (currentFolderId.isEmpty()) menu.getMenu().add(0, 2, 0, tx("Create folder"));
+            else menu.getMenu().add(0, 1, 0, tx("Upload file"));
+        } else {
+            menu.getMenu().add(0, 1, 0, tx("Upload file"));
+            menu.getMenu().add(0, 2, 1, tx("Create folder"));
+            menu.getMenu().add(0, 3, 2, tx("Back up a folder"));
+        }
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) chooseUpload();
             else if (item.getItemId() == 2) promptCreateFolder();
@@ -2490,7 +2646,7 @@ public final class MainActivity extends Activity {
         row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(44)));
         LinearLayout words = new LinearLayout(this); words.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this); name.setText(folder.name); name.setTag("cloudnest_literal"); name.setTextColor(TEXT); name.setTypeface(Typeface.DEFAULT, Typeface.BOLD); name.setTextSize(14);
-        TextView sub = new TextView(this); sub.setText("CloudNest folder"); sub.setTextColor(MUTED); sub.setTextSize(12);
+        TextView sub = new TextView(this); sub.setText(folder.isBroadcastChannel ? "Legacy Telegram channel · Tap to open" : "Private Telegram group · Tap to open"); sub.setTextColor(MUTED); sub.setTextSize(12);
         words.addView(name); words.addView(sub); row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
         row.setOnClickListener(v -> { currentFolderId = folder.id; renderApp(); });
         addCardView(row);
@@ -2562,22 +2718,187 @@ public final class MainActivity extends Activity {
     }
 
     private void promptCreateFolder() {
-        EditText name = new EditText(this); name.setHint(tx("Folder name")); name.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle(tx("Create folder")).setView(name)
-                .setNegativeButton(tx("Cancel"), null)
-                .setPositiveButton(tx("Create"), (dialog, which) -> {
-                    String value = name.getText().toString().trim();
-                    if (value.isEmpty()) { showError("ফোল্ডারের নাম লিখুন।"); return; }
-                    String id = UUID.randomUUID().toString();
-                    session.createFolder(id, value, (success, folder, result) -> runOnUiThread(() -> {
-                        if (success && folder != null) {
-                            activePage = "drive";
-                            currentFolderId = folder.id;
-                            currentFileCategory = "";
-                            renderStorageHome(result);
-                        } else showError(result);
-                    }));
-                }).show();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(19), dp(20), dp(18));
+        card.setBackground(rounded(SURFACE, 22, DIVIDER));
+
+        LinearLayout headingRow = new LinearLayout(this);
+        headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView folderGlyph = new TextView(this);
+        folderGlyph.setText("📁");
+        folderGlyph.setTextSize(25);
+        folderGlyph.setGravity(Gravity.CENTER);
+        folderGlyph.setBackground(rounded(PRIMARY_LIGHT, 15, DIVIDER));
+        headingRow.addView(folderGlyph, new LinearLayout.LayoutParams(dp(50), dp(50)));
+
+        LinearLayout headingText = new LinearLayout(this);
+        headingText.setOrientation(LinearLayout.VERTICAL);
+        headingText.setPadding(dp(12), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText(tx("নতুন ফোল্ডার"));
+        title.setTextColor(TEXT);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView subtitle = new TextView(this);
+        subtitle.setText(tx("Telegram private group"));
+        subtitle.setTextColor(PRIMARY);
+        subtitle.setTextSize(12);
+        subtitle.setPadding(0, dp(3), 0, 0);
+        headingText.addView(title);
+        headingText.addView(subtitle);
+        headingRow.addView(headingText, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(headingRow);
+
+        View separator = new View(this);
+        separator.setBackgroundColor(DIVIDER);
+        LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(-1, dp(1));
+        separatorParams.setMargins(0, dp(16), 0, dp(14));
+        card.addView(separator, separatorParams);
+
+        LinearLayout details = new LinearLayout(this);
+        details.setGravity(Gravity.TOP);
+        details.setPadding(dp(12), dp(11), dp(12), dp(11));
+        details.setBackground(rounded(CANVAS, 13, DIVIDER));
+        TextView lock = new TextView(this);
+        lock.setText("🔒");
+        lock.setTextSize(17);
+        lock.setGravity(Gravity.CENTER);
+        details.addView(lock, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        TextView description = new TextView(this);
+        description.setText(tx("নাম দিলে Telegram-এ [TGDrive] prefix-সহ private group তৈরি হবে। এই folder-এর ফাইল ওই group-এ থাকবে। Invite link দিয়ে যোগদানের অনুরোধ এলে আপনাকে approve করতে হবে।"));
+        description.setTextColor(MUTED);
+        description.setTextSize(12);
+        description.setLineSpacing(dp(2), 1f);
+        description.setPadding(dp(8), 0, 0, 0);
+        details.addView(description, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(details);
+
+        TextView fieldLabel = new TextView(this);
+        fieldLabel.setText(tx("ফোল্ডারের নাম"));
+        fieldLabel.setTextColor(TEXT);
+        fieldLabel.setTextSize(13);
+        fieldLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        fieldLabel.setPadding(dp(2), dp(16), 0, dp(7));
+        card.addView(fieldLabel);
+
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setTextColor(TEXT);
+        name.setHintTextColor(MUTED);
+        name.setHint(tx("এখানে নাম লিখুন"));
+        name.setTextSize(15);
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        name.setPadding(dp(13), dp(11), dp(13), dp(11));
+        name.setBackground(rounded(CANVAS, 12, DIVIDER));
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});
+        card.addView(name, new LinearLayout.LayoutParams(-1, dp(50)));
+
+        LinearLayout helperRow = new LinearLayout(this);
+        helperRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView error = new TextView(this);
+        error.setTextColor(RED);
+        error.setTextSize(11);
+        error.setVisibility(View.GONE);
+        helperRow.addView(error, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView count = new TextView(this);
+        count.setText("0 / 100");
+        count.setTextColor(MUTED);
+        count.setTextSize(10);
+        count.setGravity(Gravity.RIGHT);
+        helperRow.addView(count);
+        LinearLayout.LayoutParams helperParams = new LinearLayout.LayoutParams(-1, -2);
+        helperParams.setMargins(dp(3), dp(5), dp(3), dp(3));
+        card.addView(helperRow, helperParams);
+        name.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int countChars) {
+                count.setText(s.length() + " / 100");
+                if (s.toString().trim().length() > 0) {
+                    error.setVisibility(View.GONE);
+                    name.setBackground(rounded(CANVAS, 12, DIVIDER));
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        actions.setPadding(0, dp(10), 0, 0);
+        TextView cancel = new TextView(this);
+        cancel.setText(tx("বাতিল"));
+        cancel.setTextColor(TEXT);
+        cancel.setTextSize(13);
+        cancel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(rounded(CANVAS, 12, DIVIDER));
+        actions.addView(cancel, new LinearLayout.LayoutParams(dp(94), dp(46)));
+        TextView create = new TextView(this);
+        create.setText(tx("ফোল্ডার তৈরি করুন"));
+        create.setTextColor(contrastingText(PRIMARY));
+        create.setTextSize(13);
+        create.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        create.setGravity(Gravity.CENTER);
+        create.setBackground(rounded(PRIMARY, 12, PRIMARY));
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(dp(140), dp(46));
+        createParams.leftMargin = dp(9);
+        actions.addView(create, createParams);
+        card.addView(actions);
+
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        create.setOnClickListener(v -> {
+            String value = name.getText().toString().trim();
+            if (value.isEmpty()) {
+                error.setText(tx("নাম খালি রাখা যাবে না।"));
+                error.setVisibility(View.VISIBLE);
+                name.setBackground(rounded(CANVAS, 12, RED));
+                name.requestFocus();
+                return;
+            }
+            error.setVisibility(View.GONE);
+            create.setEnabled(false);
+            cancel.setEnabled(false);
+            dialog.setCancelable(false);
+            create.setText(tx("গ্রুপ তৈরি হচ্ছে…"));
+            create.setTextColor(contrastingText(PRIMARY));
+            String id = UUID.randomUUID().toString();
+            session.createFolder(id, value, (success, folder, result) -> runOnUiThread(() -> {
+                if (success && folder != null) {
+                    dialog.dismiss();
+                    activePage = "drive";
+                    currentFolderId = folder.id;
+                    currentFileCategory = "";
+                    renderStorageHome(result);
+                } else if (!isFinishing()) {
+                    dialog.setCancelable(true);
+                    create.setEnabled(true);
+                    cancel.setEnabled(true);
+                    create.setText(tx("ফোল্ডার তৈরি করুন"));
+                    error.setText(tx(result == null || result.isEmpty() ? "Telegram private group তৈরি করা যায়নি।" : result));
+                    error.setVisibility(View.VISIBLE);
+                }
+            }));
+        });
+
+        dialog.setContentView(card);
+        dialog.setCancelable(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.dimAmount = 0.68f;
+            params.width = Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(480));
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            params.gravity = Gravity.CENTER;
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            window.setAttributes(params);
+        }
     }
 
     private void promptRename(TdlibClient.StoredFile file) {
@@ -2600,18 +2921,21 @@ public final class MainActivity extends Activity {
                         (success, result) -> runOnUiThread(() -> { if (success) renderStorageHome(result); else showError(result); }))).show();
     }
 
-    private void addBackupSourceRow(BackupStore.Source source) {
-        LinearLayout row = makeCard(); row.setGravity(Gravity.CENTER_VERTICAL);
+    private void addBackupSourceRow(LinearLayout host, BackupStore.Source source, boolean last) {
+        LinearLayout row = makeCard();
+        row.setGravity(Gravity.CENTER_VERTICAL);
         TextView icon = new TextView(this); icon.setText("📁"); icon.setTextSize(19); icon.setGravity(Gravity.CENTER);
         row.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(44)));
         TextView name = new TextView(this); name.setText(source.name); name.setTag("cloudnest_literal"); name.setTextColor(TEXT); name.setTextSize(14);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView remove = new TextView(this); remove.setText("Remove"); remove.setTextColor(RED); remove.setTextSize(13);
+        TextView remove = new TextView(this); remove.setText("সরান"); remove.setTextColor(RED); remove.setTextSize(13);
         remove.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(tx("ফোল্ডার সরাবেন?"))
                 .setMessage(tx("CloudNest এই ফোল্ডারের অনুমতি ছেড়ে দেবে। Telegram-এ আগে ব্যাকআপ হওয়া ফাইল মুছবে না।"))
                 .setNegativeButton(tx("Cancel"), null).setPositiveButton(tx("Remove"), (d, w) -> removeBackupSource(source)).show());
         row.addView(remove);
-        addCardView(row);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(last ? 10 : 6);
+        host.addView(row, params);
     }
 
     private void removeBackupSource(BackupStore.Source source) {
@@ -4077,6 +4401,12 @@ public final class MainActivity extends Activity {
     private GradientDrawable rounded(int color, int radiusDp, int stroke) {
         GradientDrawable drawable = new GradientDrawable(); drawable.setColor(color); drawable.setCornerRadius(dp(radiusDp));
         drawable.setStroke(dp(1), stroke); return drawable;
+    }
+
+    private int contrastingText(int backgroundColor) {
+        int luminance = (Color.red(backgroundColor) * 299 + Color.green(backgroundColor) * 587
+                + Color.blue(backgroundColor) * 114) / 1000;
+        return luminance > 155 ? Color.rgb(8, 20, 35) : Color.WHITE;
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }

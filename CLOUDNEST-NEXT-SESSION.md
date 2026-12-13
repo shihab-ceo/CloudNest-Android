@@ -2,7 +2,15 @@
 
 তারিখ: ১৪ ডিসেম্বর ২০২৬
 
+## সর্বশেষ build: 0.3.39 (versionCode 42)
+
+Backup screen-এ Automatic Backup control/mobile data/status, Quality, এবং Backup folders-কে আলাদা padded, theme-aware card-এ সাজানো হয়েছে। নির্বাচিত folder rows এবং folder বাছাই/scan actions একই card-এর ভিতর থাকে। `android/outputs/CloudNest-0.3.39-*.apk` তৈরি হয়েছে; `assembleDebug` সফল। বাস্তব ফোনে UI যাচাই করা বাকি।
+
 ## সর্বশেষ সমস্যা ও এই সেশনের পরিবর্তন
+
+0.3.38-এ New Folder action-এর default white AlertDialog বদলে theme-aware custom CloudNest dialog করা হয়েছে: selected theme-এর canvas/surface/accent/text/border রং, rounded surfaces, Telegram group info card, 100-character name field/count, inline validation ও create-progress state। Theme পরিবর্তনের পর dialog পুনরায় খুললে বর্তমান theme palette পড়ে। `assembleDebug` সফল; versionCode 41। APKs `android/outputs/CloudNest-0.3.38-*.apk`-এ। Live Telegram account-এ যাচাই করা হয়নি; GitHub release আপডেট করা হয়নি।
+
+0.3.37-এ Files home থেকে Categories ও root-level Files list সরানো হয়েছে; existing folder rows অক্ষত, কোনো remote folder/file delete বা migrate করা হয়নি। Folder list এখন নামসহ দুই-কলামের box grid, প্রথম tile `New Folder`; বাকি folder-গুলো নিচে scroll করে দেখা যাবে। Tile খুলে নাম দিলে Telegram-এ `[TGDrive]` prefix-সহ private supergroup তৈরি হয়। Folder খুললে linked chat-এর files ও folder-এর ভিতরে invite-link control থাকে; নতুন invite link join-request approval চায়। পুরোনো `[TGDrive]` broadcast channels compatibility-র জন্য তালিকায় থাকে। `assembleDebug` সফল; versionCode 40। Local APK: `android/outputs/CloudNest-0.3.37-universal-debug.apk`, `CloudNest-0.3.37-arm64-debug.apk`, `CloudNest-0.3.37-x86_64-debug.apk`. Live Telegram account-এ group creation, invite link, upload/download পরীক্ষা করা হয়নি; GitHub release আপডেট করা হয়নি।
 
 0.3.35-এ photo viewer-এর মাঝে মাঝে blank/error হওয়ার সমস্যার জন্য ভুল local file-size rejection বাদ, failed image download-এর error callback viewer retry-তে যুক্ত, retry চলাকালে thumbnail মুছে না ফেলা, preview fallback, এবং decoder background thread থেকে UI-owned viewer map পড়ার race সরানো হয়েছে। Photos list-এর old known entries partial callback এলে ধরে রাখা হয়; Telegram channel-এর শেষ/ছোট history page-কে পূর্ণ তালিকার replacement ধরা বন্ধ করে confirmed delete event-এ শুধু মুছে যাওয়া ফাইল বাদ দেওয়া হয়। Android pause-এর সময় আটকে থাকা UI pagination flag resume-এ reset হয়, cursor না থাকলে history scan নতুন করে শুরু হয়, এবং Telegram pagination error-এ spinner পরিষ্কার হয় যাতে refresh দিয়ে আবার চেষ্টা করা যায়। VersionCode 38; `assembleDebug` সফল। Universal ও ARM64/x86_64 APK `outputs/`-এ আছে। Live Telegram account-এ যাচাই করা হয়নি।
 
