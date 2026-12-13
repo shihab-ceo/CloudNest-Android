@@ -21,8 +21,8 @@ android {
         applicationId 'com.cloudnest.app'
         minSdk 26
         targetSdk 35
-        versionCode 42
-        versionName '0.3.39'
+        versionCode 44
+        versionName '0.3.41'
         buildConfigField 'int', 'TELEGRAM_API_ID', configuredApiId
         buildConfigField 'String', 'TELEGRAM_API_HASH', '"' + configuredApiHash + '"'
     }

@@ -150,6 +150,8 @@ public final class MainActivity extends Activity {
     private BackupSettings.StatusListener backupStatusListener;
     private String authState = "starting";
     private String activePage = "photos";
+    private String settingsSection = "";
+    private TdlibClient.TelegramProfile telegramProfile;
     private String currentFolderId = "";
     private String currentFileCategory = "";
     private String searchQuery = "";
@@ -354,6 +356,8 @@ public final class MainActivity extends Activity {
             @Override public void onAuthorizationState(String state, String message) {
                 runOnUiThread(() -> {
                     if ("authorizationStateLoggingOut".equals(state)) {
+                        telegramProfile = null;
+                        settingsSection = "";
                         remoteFiles.clear();
                         remoteFolders.clear();
                         photoFeed = new ArrayList<>();
@@ -361,6 +365,12 @@ public final class MainActivity extends Activity {
                         totalPhotoCount = 0;
                     }
                     renderState(state, message);
+                });
+            }
+            @Override public void onProfileLoaded(TdlibClient.TelegramProfile profile) {
+                runOnUiThread(() -> {
+                    telegramProfile = profile;
+                    if ("activity".equals(activePage)) renderApp();
                 });
             }
             @Override public void onError(String message) {
@@ -482,6 +492,12 @@ public final class MainActivity extends Activity {
                 });
             }
             @Override public void onFileDownloaded(int fileId, String path) {
+                if (telegramProfile != null && telegramProfile.photoFileId == fileId) {
+                    telegramProfile.photoPath = path;
+                    runOnUiThread(() -> {
+                        if ("activity".equals(activePage)) renderApp();
+                    });
+                }
                 if (activeBulkDownload != null && activeBulkDownload.currentFile != null
                         && activeBulkDownload.currentFile.fileId == fileId) {
                     handleBulkDownloadFile(activeBulkDownload, fileId, path);
@@ -545,6 +561,11 @@ public final class MainActivity extends Activity {
     }
 
     private boolean navigateBack() {
+        if ("activity".equals(activePage) && !settingsSection.isEmpty()) {
+            settingsSection = "";
+            renderApp();
+            return true;
+        }
         if (!selectedPhotoMessageIds.isEmpty()) {
             selectedPhotoMessageIds.clear();
             renderAppKeepingScroll();
@@ -1095,7 +1116,8 @@ public final class MainActivity extends Activity {
             });
             page = new LinearLayout(this);
             page.setOrientation(LinearLayout.VERTICAL);
-            page.setPadding(dp(16), dp(16), dp(16), dp(90));
+            boolean settingsSubpage = "activity".equals(activePage) && !settingsSection.isEmpty();
+            page.setPadding(dp(16), dp(16), dp(16), dp(settingsSubpage ? 16 : 90));
             scroll.addView(page);
             swipe.addView(scroll, new SwipeRefreshLayout.LayoutParams(-1, -1));
         }
@@ -1106,13 +1128,15 @@ public final class MainActivity extends Activity {
         bottom.setGravity(Gravity.CENTER);
         bottom.setBackground(rounded(SURFACE, 20, DIVIDER));
         bottom.setPadding(dp(6), dp(4), dp(6), dp(4));
-        LinearLayout.LayoutParams bottomParams = new LinearLayout.LayoutParams(-1, dp(70));
-        bottomParams.setMargins(dp(9), dp(4), dp(9), dp(6));
-        addBottomItem(bottom, "Photos", "photos");
-        addBottomItem(bottom, "Files", "drive");
-        addBottomItem(bottom, "Backup", "backup");
-        addBottomItem(bottom, "Settings", "activity");
-        root.addView(bottom, bottomParams);
+        if (!("activity".equals(activePage) && !settingsSection.isEmpty())) {
+            LinearLayout.LayoutParams bottomParams = new LinearLayout.LayoutParams(-1, dp(70));
+            bottomParams.setMargins(dp(9), dp(4), dp(9), dp(6));
+            addBottomItem(bottom, "Photos", "photos");
+            addBottomItem(bottom, "Files", "drive");
+            addBottomItem(bottom, "Backup", "backup");
+            addBottomItem(bottom, "Settings", "activity");
+            root.addView(bottom, bottomParams);
+        }
         appRoot = root;
         setContentView(root);
 
@@ -2253,24 +2277,153 @@ public final class MainActivity extends Activity {
     }
 
     private void renderActivity() {
-        addSectionTitle("Settings", "CloudNest ও Telegram storage-এর অবস্থা।");
-        addText("ভাষা", 17, TEXT, true, 9, 2);
-        addText("অ্যাপের ভাষা বেছে নিন", 12, MUTED, false, 0, 7);
-        LinearLayout languageRow = new LinearLayout(this);
-        languageRow.setOrientation(LinearLayout.HORIZONTAL);
-        addLanguageChoice(languageRow, "বাংলা", "bn");
-        addLanguageChoice(languageRow, "English", "en");
-        page.addView(languageRow, new LinearLayout.LayoutParams(-1, dp(44)));
-        addText("Appearance & themes", 17, TEXT, true, 9, 2);
-        addText("এক ট্যাপে তৈরি theme নিন, অথবা color wheel দিয়ে নিজের accent color বাছুন।", 12, MUTED, false, 0, 8);
-        HorizontalScrollView themeScroller = new HorizontalScrollView(this);
-        themeScroller.setHorizontalScrollBarEnabled(false);
-        LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (AppTheme preset : AppTheme.presets()) addThemeChoice(themeRow, preset);
-        if ("custom".equals(appTheme.id)) addThemeChoice(themeRow, appTheme);
-        themeScroller.addView(themeRow);
-        page.addView(themeScroller, new LinearLayout.LayoutParams(-1, dp(104)));
+        if (!settingsSection.isEmpty()) {
+            renderSettingsSection();
+            return;
+        }
+        addSectionTitle("Settings", "ভাষা, থিম ও Telegram profile-এর পছন্দ ঠিক করুন।");
+        addSettingsSectionButton("🌐", "ভাষা", UiLanguage.isEnglish(this) ? "English" : "বাংলা", "language");
+        addSettingsSectionButton("🎨", "থিম", appTheme.name, "themes");
+        String profileSummary = telegramProfile == null ? "Telegram অ্যাকাউন্টের তথ্য" : telegramProfile.displayName();
+        addSettingsSectionButton("👤", "প্রোফাইল", profileSummary, "profile");
+    }
+
+    private void addSettingsSectionButton(String iconText, String label, String summary, String section) {
+        LinearLayout row = makeCard();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(13), dp(12), dp(12), dp(12));
+        TextView icon = new TextView(this);
+        icon.setText(iconText);
+        icon.setTextSize(22);
+        icon.setGravity(Gravity.CENTER);
+        row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextColor(TEXT);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(summary);
+        detail.setTextColor(MUTED);
+        detail.setTextSize(12);
+        detail.setSingleLine(true);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textColumn.addView(title);
+        textColumn.addView(detail);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        textParams.leftMargin = dp(10);
+        row.addView(textColumn, textParams);
+        TextView arrow = new TextView(this);
+        arrow.setText("›");
+        arrow.setTextColor(PRIMARY);
+        arrow.setTextSize(26);
+        arrow.setGravity(Gravity.CENTER);
+        row.addView(arrow, new LinearLayout.LayoutParams(dp(30), dp(42)));
+        row.setContentDescription(tx(label) + ", " + tx(summary));
+        row.setOnClickListener(v -> {
+            settingsSection = section;
+            renderApp();
+        });
+        addCardView(row);
+    }
+
+    private void renderSettingsSection() {
+        TextView back = new TextView(this);
+        back.setText("‹  সেটিং");
+        back.setTextColor(PRIMARY);
+        back.setTextSize(15);
+        back.setPadding(0, 0, 0, dp(8));
+        back.setOnClickListener(v -> {
+            settingsSection = "";
+            renderApp();
+        });
+        page.addView(back);
+
+        if ("language".equals(settingsSection)) {
+            addSectionTitle("ভাষা", "অ্যাপের ভাষা বেছে নিন");
+            addSettingsChoiceButton("বাংলা", "বাংলা", !UiLanguage.isEnglish(this), () -> {
+                UiLanguage.set(this, "bn");
+                renderApp();
+            });
+            addSettingsChoiceButton("English", "CloudNest ইংরেজিতে ব্যবহার করুন", UiLanguage.isEnglish(this), () -> {
+                UiLanguage.set(this, "en");
+                renderApp();
+            });
+            return;
+        }
+
+        if ("themes".equals(settingsSection)) {
+            addSectionTitle("থিম", "এক ট্যাপে তৈরি theme নিন, অথবা color wheel দিয়ে নিজের accent color বাছুন।");
+            HorizontalScrollView themeScroller = new HorizontalScrollView(this);
+            themeScroller.setHorizontalScrollBarEnabled(false);
+            LinearLayout themeRow = new LinearLayout(this);
+            themeRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (AppTheme preset : AppTheme.presets()) addThemeChoice(themeRow, preset);
+            if ("custom".equals(appTheme.id)) addThemeChoice(themeRow, appTheme);
+            themeScroller.addView(themeRow);
+            page.addView(themeScroller, new LinearLayout.LayoutParams(-1, dp(104)));
+            addCurrentAccentCard();
+            addButtonSecondary("রঙের চাকা থেকে রঙ বাছুন", v -> showAccentColorPicker());
+            return;
+        }
+
+        addSectionTitle("প্রোফাইল", "Telegram অ্যাকাউন্টের তথ্য");
+        addTelegramProfileCard();
+        addSettingsDangerButton("Telegram অ্যাকাউন্ট থেকে লগআউট", v -> confirmTelegramLogout());
+        addProfileVersionFooter();
+    }
+
+    private void addProfileVersionFooter() {
+        View spacer = new View(this);
+        page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        TextView label = new TextView(this);
+        label.setText("অ্যাপ সংস্করণ");
+        label.setTextColor(MUTED);
+        label.setTextSize(11);
+        TextView value = new TextView(this);
+        value.setText("v" + BuildConfig.VERSION_NAME);
+        value.setTextColor(MUTED);
+        value.setTextSize(11);
+        LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(-2, -2);
+        valueParams.leftMargin = dp(5);
+        footer.addView(label);
+        footer.addView(value, valueParams);
+        page.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addSettingsChoiceButton(String label, String subtitle, boolean selected, Runnable action) {
+        LinearLayout row = makeCard();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextColor(TEXT);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(MUTED);
+        detail.setTextSize(12);
+        textColumn.addView(title);
+        textColumn.addView(detail);
+        row.addView(textColumn, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView mark = new TextView(this);
+        mark.setText(selected ? "✓" : "○");
+        mark.setTextColor(selected ? PRIMARY : MUTED);
+        mark.setTextSize(20);
+        mark.setGravity(Gravity.CENTER);
+        row.addView(mark, new LinearLayout.LayoutParams(dp(34), dp(38)));
+        row.setOnClickListener(v -> action.run());
+        addCardView(row);
+    }
+
+    private void addCurrentAccentCard() {
         LinearLayout currentAccent = makeCard();
         currentAccent.setGravity(Gravity.CENTER_VERTICAL);
         View accentDot = new View(this);
@@ -2293,18 +2446,117 @@ public final class MainActivity extends Activity {
         accentText.addView(accentValue);
         currentAccent.addView(accentText);
         addCardView(currentAccent);
-        addButtonSecondary("রঙের চাকা থেকে রঙ বাছুন", v -> showAccentColorPicker());
-        addText("Backup ও storage", 17, TEXT, true, 12, 2);
-        addCard("Backup activity", BackupSettings.getStatus(this)
-                + "\nশেষ সফল Backup: " + (BackupSettings.getLastSuccess(this) == 0 ? "এখনো হয়নি" : formatDate(BackupSettings.getLastSuccess(this)))
-                + "\nএই ফোনে সম্পন্ন: " + BackupSettings.getUploadedCount(this) + "টি ফাইল");
-        addCard("Storage location", "নতুন CloudNest folder আলাদা Telegram channel-এ থাকে। পুরোনো CloudNest ফাইল Saved Messages-এও থাকতে পারে।");
-        addButtonSecondary("স্বয়ংক্রিয় Backup সেটিংস", v -> {
-            activePage = "backup";
-            renderApp();
-        });
-        addButtonSecondary("ফাইল তালিকা রিফ্রেশ", v -> refreshFileList());
-        addButtonSecondary("Telegram অ্যাকাউন্ট থেকে লগআউট", v -> confirmTelegramLogout());
+    }
+
+    private void addTelegramProfileCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(18), dp(22), dp(18), dp(22));
+        card.setBackground(rounded(SURFACE, 16, DIVIDER));
+
+        FrameLayout avatarFrame = new FrameLayout(this);
+        GradientDrawable avatarBackground = rounded(PRIMARY_LIGHT, 60, DIVIDER);
+        avatarBackground.setShape(GradientDrawable.OVAL);
+        avatarFrame.setBackground(avatarBackground);
+        avatarFrame.setClipToOutline(true);
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(avatarBackground);
+        avatar.setClipToOutline(true);
+        Bitmap photo = null;
+        if (telegramProfile != null && telegramProfile.photoPath != null && !telegramProfile.photoPath.isEmpty()) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = 2;
+            photo = BitmapFactory.decodeFile(telegramProfile.photoPath, options);
+        }
+        if (photo != null) {
+            avatar.setImageBitmap(photo);
+            avatar.setBackground(rounded(PRIMARY_LIGHT, 60, DIVIDER));
+            avatarFrame.addView(avatar, new FrameLayout.LayoutParams(-1, -1));
+        } else {
+            TextView initials = new TextView(this);
+            initials.setText(telegramProfile == null ? "…" : profileInitials(telegramProfile.displayName()));
+            initials.setTextColor(TEXT);
+            initials.setTextSize(30);
+            initials.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            initials.setGravity(Gravity.CENTER);
+            avatarFrame.addView(initials, new FrameLayout.LayoutParams(-1, -1));
+        }
+        card.addView(avatarFrame, new LinearLayout.LayoutParams(dp(104), dp(104)));
+
+        TextView name = new TextView(this);
+        name.setText(telegramProfile == null ? "Telegram প্রোফাইল লোড হচ্ছে…" : telegramProfile.displayName());
+        name.setTextColor(TEXT);
+        name.setTextSize(19);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        name.setGravity(Gravity.CENTER);
+        name.setPadding(0, dp(15), 0, dp(4));
+        if (telegramProfile != null && (!telegramProfile.firstName.isEmpty() || !telegramProfile.lastName.isEmpty())) {
+            name.setTag("cloudnest_literal");
+        }
+        card.addView(name, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView username = new TextView(this);
+        String usernameText = telegramProfile == null ? "…"
+                : telegramProfile.username.isEmpty() ? "Telegram username not set" : "@" + telegramProfile.username;
+        if (telegramProfile != null && telegramProfile.username.isEmpty()) usernameText = "Telegram username সেট করা নেই";
+        username.setText(usernameText);
+        username.setTextColor(MUTED);
+        username.setTextSize(14);
+        username.setGravity(Gravity.CENTER);
+        if (telegramProfile != null && !telegramProfile.username.isEmpty()) username.setTag("cloudnest_literal");
+        card.addView(username, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView phoneLabel = new TextView(this);
+        phoneLabel.setText("ফোন নম্বর");
+        phoneLabel.setTextColor(MUTED);
+        phoneLabel.setTextSize(12);
+        phoneLabel.setGravity(Gravity.CENTER);
+        phoneLabel.setPadding(0, dp(14), 0, dp(3));
+        card.addView(phoneLabel, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView phoneValue = new TextView(this);
+        String phone = telegramProfile == null ? "…" : telegramProfile.phoneNumber;
+        if (telegramProfile != null && phone.isEmpty()) phone = "ফোন নম্বর পাওয়া যায়নি";
+        else if (!phone.isEmpty() && !phone.startsWith("+")) phone = "+" + phone;
+        phoneValue.setText(phone);
+        phoneValue.setTextColor(TEXT);
+        phoneValue.setTextSize(15);
+        phoneValue.setGravity(Gravity.CENTER);
+        if (telegramProfile != null && !telegramProfile.phoneNumber.isEmpty()) phoneValue.setTag("cloudnest_literal");
+        card.addView(phoneValue, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(12);
+        page.addView(card, params);
+        if (telegramProfile == null) {
+            ProgressBar loading = new ProgressBar(this);
+            loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PRIMARY));
+            page.addView(loading, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        }
+    }
+
+    private String profileInitials(String name) {
+        if (name == null || name.trim().isEmpty()) return "C";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase(Locale.ROOT);
+        return (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1)).toUpperCase(Locale.ROOT);
+    }
+
+    private void addSettingsDangerButton(String label, View.OnClickListener click) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(RED);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(12), dp(13), dp(12), dp(13));
+        button.setBackground(rounded(SURFACE, 12, RED));
+        button.setOnClickListener(click);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(10);
+        page.addView(button, params);
     }
 
     private void confirmTelegramLogout() {
@@ -2612,6 +2864,7 @@ public final class MainActivity extends Activity {
                 updateAllPhotoViewerControls();
             }
             activePage = key;
+            settingsSection = "";
             currentFolderId = "";
             currentFileCategory = "";
             renderApp();

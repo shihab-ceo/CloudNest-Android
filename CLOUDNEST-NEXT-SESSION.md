@@ -2,11 +2,11 @@
 
 তারিখ: ১৪ ডিসেম্বর ২০২৬
 
-## সর্বশেষ build: 0.3.39 (versionCode 42)
-
-Backup screen-এ Automatic Backup control/mobile data/status, Quality, এবং Backup folders-কে আলাদা padded, theme-aware card-এ সাজানো হয়েছে। নির্বাচিত folder rows এবং folder বাছাই/scan actions একই card-এর ভিতর থাকে। `android/outputs/CloudNest-0.3.39-*.apk` তৈরি হয়েছে; `assembleDebug` সফল। বাস্তব ফোনে UI যাচাই করা বাকি।
-
 ## সর্বশেষ সমস্যা ও এই সেশনের পরিবর্তন
+
+0.3.41-এ Profile page-এ Telegram `getMe` account data থেকে লগইন করা ফোন নম্বর যোগ হয়েছে; নম্বরটি international display format-এ দেখানো হয়। App version (`BuildConfig.VERSION_NAME`) Profile page-এর একেবারে নিচের ডান কোণে থাকে। Photos gallery-র কিছু loading/display bug ব্যবহারকারী রিপোর্ট করেছেন; এগুলো পরবর্তী কাজ, এই release-এ fixed বলা হচ্ছে না। `assembleDebug` সফল; versionCode 44। APKs `android/outputs/CloudNest-0.3.41-*.apk`-এ। Live account UI পরীক্ষা বাকি; v0.3.41 GitHub pre-release-এ প্রকাশিত।
+
+0.3.40-এ Settings-কে Language, Themes ও Profile-এর তিনটি বাটনে সাজানো হয়েছে। প্রতিটি আলাদা full-screen settings subpage; app back gesture বা উপরের Settings control মূল Settings-এ ফেরায়, subpage-এ bottom navigation থাকে না। Language page-এ বাংলা/English নির্বাচন, Themes page-এ preset ও custom accent control, Profile page-এ TDLib `getMe` থেকে Telegram profile name/username এবং profile photo (বা initials fallback) দেখানো হয়; সেখানে confirmation-সহ logout আছে। `assembleDebug` সফল; versionCode 43। APKs `android/outputs/CloudNest-0.3.40-*.apk`-এ। Live Telegram account/profile photo ও UI navigation হাতে পরীক্ষা করা বাকি; GitHub আপডেট করা হয়নি।
 
 0.3.38-এ New Folder action-এর default white AlertDialog বদলে theme-aware custom CloudNest dialog করা হয়েছে: selected theme-এর canvas/surface/accent/text/border রং, rounded surfaces, Telegram group info card, 100-character name field/count, inline validation ও create-progress state। Theme পরিবর্তনের পর dialog পুনরায় খুললে বর্তমান theme palette পড়ে। `assembleDebug` সফল; versionCode 41। APKs `android/outputs/CloudNest-0.3.38-*.apk`-এ। Live Telegram account-এ যাচাই করা হয়নি; GitHub release আপডেট করা হয়নি।
 

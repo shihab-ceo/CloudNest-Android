@@ -41,6 +41,7 @@ final class TdlibClient {
         default void onTransferStatus(int fileId, String operation, String name, int percent, boolean active) { }
         void onFileDownloaded(int fileId, String path);
         void onThumbnailDownloaded(int fileId, String path);
+        default void onProfileLoaded(TelegramProfile profile) { }
         default void onShareChatsLoaded(List<TelegramChat> chats, String error, boolean recipientsLoaded) { }
         default void onCloudNestFoldersLoaded(List<StoredFolder> folders, String error) { }
         default void onCloudNestChannelFilesLoaded(long chatId, List<StoredFile> files, boolean hasMore, String error) { }
@@ -90,6 +91,40 @@ final class TdlibClient {
         TelegramChat(long chatId, String title, long lastMessageAt, boolean hasHistory, boolean inDialogList, boolean isChannel) {
             this.chatId = chatId; this.title = title; this.lastMessageAt = lastMessageAt; this.hasHistory = hasHistory;
             this.inDialogList = inDialogList; this.isChannel = isChannel;
+        }
+    }
+
+    static final class TelegramProfile {
+        final long userId;
+        final String firstName;
+        final String lastName;
+        final String username;
+        final String phoneNumber;
+        final int photoFileId;
+        volatile String photoPath;
+
+        TelegramProfile(JSONObject user) {
+            userId = user.optLong("id");
+            firstName = user.optString("first_name", "").trim();
+            lastName = user.optString("last_name", "").trim();
+            String activeUsername = "";
+            JSONObject usernames = user.optJSONObject("usernames");
+            org.json.JSONArray active = usernames == null ? null : usernames.optJSONArray("active_usernames");
+            if (active != null && active.length() > 0) activeUsername = active.optString(0, "");
+            if (activeUsername.isEmpty()) activeUsername = user.optString("username", "");
+            username = activeUsername.trim();
+            phoneNumber = user.optString("phone_number", "").trim();
+            JSONObject photo = user.optJSONObject("profile_photo");
+            JSONObject small = photo == null ? null : photo.optJSONObject("small");
+            photoFileId = small == null ? 0 : small.optInt("id");
+            JSONObject local = small == null ? null : small.optJSONObject("local");
+            photoPath = local != null && local.optBoolean("is_downloading_completed")
+                    ? local.optString("path", "") : "";
+        }
+
+        String displayName() {
+            String name = (firstName + " " + lastName).trim();
+            return name.isEmpty() ? "নাম দেওয়া নেই" : name;
         }
     }
 
@@ -290,6 +325,9 @@ final class TdlibClient {
                 return;
             }
             selfUserId = me.optLong("id");
+            TelegramProfile profile = new TelegramProfile(me);
+            listener.onProfileLoaded(profile);
+            if (profile.photoFileId > 0 && profile.photoPath.isEmpty()) downloadFileForPreview(profile.photoFileId);
             shareChatsById.remove(selfUserId);
             JSONObject body = new JSONObject();
             put(body, "user_id", me.optLong("id"));

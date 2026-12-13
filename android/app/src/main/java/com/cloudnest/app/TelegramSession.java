@@ -34,6 +34,7 @@ final class TelegramSession {
     private volatile TdlibClient client;
     private volatile String authorizationState = "starting";
     private volatile String authorizationMessage = "";
+    private volatile TdlibClient.TelegramProfile telegramProfile;
     private volatile long savedMessagesChatId;
     private volatile List<TdlibClient.StoredFile> files = new ArrayList<>();
     private volatile List<TdlibClient.StoredFolder> folders = new ArrayList<>();
@@ -85,6 +86,7 @@ final class TelegramSession {
                     messageChatsLoaded = false;
                     forwardRecipientsLoaded = false;
                     shareChatsError = "";
+                    telegramProfile = null;
                     synchronized (metadataStateLock) {
                         files = new ArrayList<>();
                         folders = new ArrayList<>();
@@ -104,7 +106,15 @@ final class TelegramSession {
                     TdlibClient current = client;
                     if (current != null) current.prepareStorage();
                 }
+                if ("authorizationStateLoggingOut".equals(state)) {
+                    for (TdlibClient.Listener listener : listeners) listener.onProfileLoaded(null);
+                }
                 for (TdlibClient.Listener listener : listeners) listener.onAuthorizationState(state, message);
+            }
+
+            @Override public void onProfileLoaded(TdlibClient.TelegramProfile profile) {
+                telegramProfile = profile;
+                for (TdlibClient.Listener listener : listeners) listener.onProfileLoaded(profile);
             }
 
             @Override public void onError(String message) {
@@ -393,6 +403,7 @@ final class TelegramSession {
         listeners.addIfAbsent(listener);
         if (!"starting".equals(authorizationState)) listener.onAuthorizationState(authorizationState, authorizationMessage);
         if (savedMessagesChatId != 0) listener.onSavedMessagesReady(savedMessagesChatId);
+        if (telegramProfile != null) listener.onProfileLoaded(telegramProfile);
         if (!files.isEmpty() || firstFileList.getCount() == 0) listener.onFilesLoaded(folders, files, canLoadMoreFiles);
         if (messageChatsLoaded) listener.onShareChatsLoaded(shareChats, shareChatsError, forwardRecipientsLoaded);
     }
@@ -424,6 +435,8 @@ final class TelegramSession {
     }
 
     boolean isAuthorized() { return "authorizationStateReady".equals(authorizationState); }
+
+    TdlibClient.TelegramProfile getTelegramProfile() { return telegramProfile; }
 
     long getSavedMessagesChatId() { return savedMessagesChatId; }
 
