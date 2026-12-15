@@ -1,6 +1,8 @@
 # CloudNest Desktop for Windows
 
-CloudNest Desktop is the Windows desktop edition in this repository, alongside the existing Android app. The source snapshot is [`CloudNest-Desktop-0.11.4-source.zip`](CloudNest-Desktop-0.11.4-source.zip). It includes the application source, build configuration, project notes, and the original license notices.
+<p align="center"><img src="cloudnest-logo.jpg" width="240" alt="CloudNest — Telegram Backup Storage"></p>
+
+CloudNest Desktop is the Windows desktop edition in this repository, alongside the existing Android app. The source snapshot is [`CloudNest-Desktop-0.11.5-source.zip`](CloudNest-Desktop-0.11.5-source.zip). It includes the application source, build configuration, project notes, and the original license notices.
 
 ## Windows downloads
 
@@ -9,7 +11,7 @@ The Windows Release publishes two files:
 - **CloudNest-Public-Setup.exe** — installable Windows app with Start Menu/Desktop shortcuts; requests administrator permission and installs WinFsp during setup. The in-app WinFsp button also requests administrator permission if setup could not install it. Starts with Windows by default after first launch; disable this in Options.
 - **CloudNest-Public-Portable.exe** — portable app; run it without installing.
 
-See the [CloudNest Desktop releases](https://github.com/shihab-ceo/CloudNest-Android/releases) for available downloads. Release tags are prefixed `desktop-` so they do not collide with Android release tags.
+Download the latest [CloudNest-Public-Setup.exe](https://github.com/shihab-ceo/CloudNest-Android/releases/download/desktop-v0.11.5/CloudNest-Public-Setup.exe) or see the [CloudNest Desktop 0.11.5 release](https://github.com/shihab-ceo/CloudNest-Android/releases/tag/desktop-v0.11.5). Release tags are prefixed `desktop-` so they do not collide with Android release tags.
 
 ## First run
 
@@ -23,4 +25,4 @@ This is a modified and rebranded version of Tele2Drive 0.11.1 by dimzfrantic, wh
 
 ## Build and release automation
 
-A push that updates the desktop source or its release notes on `main` triggers the Windows workflow. It downloads pinned rclone and WinFsp binaries, verifies their SHA-256 checksums, builds the installer and portable app, then publishes the prerelease `desktop-v0.11.4` with both Windows downloads and the source archive.
+A push that updates the desktop source or its release notes on `main` triggers the Windows workflow. It downloads pinned rclone and WinFsp binaries, verifies their SHA-256 checksums, builds the installer and portable app, then publishes the prerelease `desktop-v0.11.5` with both Windows downloads and the source archive.
