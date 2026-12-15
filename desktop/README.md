@@ -20,3 +20,7 @@ This is a beta build. Keep a separate copy of important files and test with none
 ## Source, attribution, and license
 
 This is a modified and rebranded version of Tele2Drive 0.11.1 by dimzfrantic, which is an unofficial English fork of Xerife TeleDisco by Xerife Tech. The CloudNest rebrand and redistribution are made with permission from the Tele2Drive project maintainer, as represented by the CloudNest maintainer. Original attribution and license terms are preserved in the source archive. See [`MODIFICATIONS.md`](MODIFICATIONS.md).
+
+## Build and release automation
+
+A push that updates the desktop source or its release notes on `main` triggers the Windows workflow. It downloads pinned rclone and WinFsp binaries, verifies their SHA-256 checksums, builds the installer and portable app, then publishes the prerelease `desktop-v0.11.1` with both Windows downloads and the source archive.
