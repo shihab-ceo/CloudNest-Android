@@ -1,0 +1,96 @@
+name: CloudNest Desktop Windows release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/cloudnest-desktop-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extract desktop source
+        shell: pwsh
+        run: |
+          $project = Join-Path $env:RUNNER_TEMP 'cloudnest-desktop'
+          New-Item -ItemType Directory -Force -Path $project | Out-Null
+          Expand-Archive -LiteralPath 'desktop/CloudNest-Desktop-0.11.1-source.zip' -DestinationPath $project -Force
+          "CLOUDNEST_DESKTOP_DIR=$project" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Fetch and verify support binaries
+        shell: pwsh
+        run: |
+          $project = $env:CLOUDNEST_DESKTOP_DIR
+          $vendor = Join-Path $project 'vendor'
+          $tools = Join-Path $env:RUNNER_TEMP 'cloudnest-support'
+          New-Item -ItemType Directory -Force -Path $vendor,$tools | Out-Null
+
+          $rcloneName = 'rclone-v1.76.0-windows-amd64.zip'
+          $rcloneUrl = "https://downloads.rclone.org/v1.76.0/$rcloneName"
+          $rcloneZip = Join-Path $tools $rcloneName
+          Invoke-WebRequest -Uri $rcloneUrl -OutFile $rcloneZip
+          $sumFile = Join-Path $tools 'rclone-SHA256SUMS'
+          Invoke-WebRequest -Uri 'https://downloads.rclone.org/v1.76.0/SHA256SUMS' -OutFile $sumFile
+          $sumLine = Get-Content $sumFile | Where-Object { $_ -match [regex]::Escape($rcloneName) } | Select-Object -First 1
+          if (-not $sumLine) { throw 'Official rclone checksum was not found.' }
+          $expectedRclone = ($sumLine -split '\s+')[0].ToUpperInvariant()
+          $actualRclone = (Get-FileHash $rcloneZip -Algorithm SHA256).Hash
+          if ($actualRclone -ne $expectedRclone) { throw 'rclone checksum verification failed.' }
+          $rcloneExtract = Join-Path $tools 'rclone'
+          Expand-Archive -LiteralPath $rcloneZip -DestinationPath $rcloneExtract -Force
+          $rcloneExe = Get-ChildItem $rcloneExtract -Filter rclone.exe -Recurse | Select-Object -First 1
+          if (-not $rcloneExe) { throw 'rclone.exe was not found in the official archive.' }
+          Copy-Item $rcloneExe.FullName (Join-Path $vendor 'rclone.exe') -Force
+
+          $winfspName = 'winfsp-2.2.26323.msi'
+          $winfspMsi = Join-Path $vendor $winfspName
+          Invoke-WebRequest -Uri "https://github.com/winfsp/winfsp/releases/download/v2.2/$winfspName" -OutFile $winfspMsi
+          $expectedWinFsp = '36CE01F9EEDBBE6842B7FB4BEDC79D7D4F71983E8ACEB6877B46A07B331C7E19'
+          $actualWinFsp = (Get-FileHash $winfspMsi -Algorithm SHA256).Hash
+          if ($actualWinFsp -ne $expectedWinFsp) { throw 'WinFsp checksum verification failed.' }
+
+      - name: Install dependencies and build Windows packages
+        shell: pwsh
+        working-directory: ${{ runner.temp }}\cloudnest-desktop
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+          npm run dist:public
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer/portable build failed.' }
+
+      - name: Stage release assets
+        shell: pwsh
+        run: |
+          $project = $env:CLOUDNEST_DESKTOP_DIR
+          $assets = Join-Path $env:GITHUB_WORKSPACE 'desktop-release-assets'
+          New-Item -ItemType Directory -Force -Path $assets | Out-Null
+          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.1-setup.exe') (Join-Path $assets 'CloudNest-Public-Setup.exe')
+          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.1-portable.exe') (Join-Path $assets 'CloudNest-Public-Portable.exe')
+          Copy-Item 'desktop/CloudNest-Desktop-0.11.1-source.zip' (Join-Path $assets 'CloudNest-Desktop-0.11.1-source.zip')
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-v0.11.1
+          name: CloudNest Desktop 0.11.1 (beta)
+          body_path: desktop/CloudNest-Desktop-RELEASE-NOTES.md
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: |
+            desktop-release-assets/CloudNest-Public-Setup.exe
+            desktop-release-assets/CloudNest-Public-Portable.exe
+            desktop-release-assets/CloudNest-Desktop-0.11.1-source.zip

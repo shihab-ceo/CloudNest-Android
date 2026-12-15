@@ -1,0 +1,22 @@
+# CloudNest Desktop for Windows
+
+CloudNest Desktop is the Windows desktop edition in this repository, alongside the existing Android app. The source snapshot is [`CloudNest-Desktop-0.11.1-source.zip`](CloudNest-Desktop-0.11.1-source.zip). It includes the application source, build configuration, project notes, and the original license notices.
+
+## Windows downloads
+
+The Windows Release publishes two files:
+
+- **CloudNest-Public-Setup.exe** — installable Windows app with Start Menu/Desktop shortcuts.
+- **CloudNest-Public-Portable.exe** — portable app; run it without installing.
+
+See the [CloudNest Desktop releases](https://github.com/shihab-ceo/CloudNest-Android/releases) for available downloads. Release tags are prefixed `desktop-` so they do not collide with Android release tags.
+
+## First run
+
+Both packages are built without a Telegram API key. Register an API app at [my.telegram.org](https://my.telegram.org) and enter its `api_id` and `api_hash` in CloudNest Options. Requires Windows 10 or 11 (64-bit), a Telegram account, and WinFsp for full-size drive support. The app is unsigned, so Windows may show an unknown publisher warning.
+
+This is a beta build. Keep a separate copy of important files and test with nonessential files first.
+
+## Source, attribution, and license
+
+This is a modified and rebranded version of Tele2Drive 0.11.1 by dimzfrantic, which is an unofficial English fork of Xerife TeleDisco by Xerife Tech. The CloudNest rebrand and redistribution are made with permission from the Tele2Drive project maintainer, as represented by the CloudNest maintainer. Original attribution and license terms are preserved in the source archive. See [`MODIFICATIONS.md`](MODIFICATIONS.md).

@@ -67,3 +67,7 @@ The next-session handoff note is in `CLOUDNEST-NEXT-SESSION.md`.
 ## Telegram policy and licensing
 
 TDLib is Telegram's client library, but a third-party client still has to follow Telegram's current API Terms, app registration, and disclosure requirements. Review the official terms before public distribution. A functioning prototype is not evidence of Telegram approval. See [Telegram integration notes](docs/telegram-feasibility.md).
+
+## Windows desktop application
+
+CloudNest Desktop is included alongside the Android app in the `desktop/` folder. Its source archive, release instructions, and modification/attribution note are available there. Windows releases are published separately with tags prefixed `desktop-`, so Android releases remain distinct. See the [CloudNest Desktop guide](desktop/README.md) and the [desktop releases](https://github.com/shihab-ceo/CloudNest-Android/releases).
