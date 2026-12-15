@@ -1,4 +1,4 @@
-# CloudNest Desktop 0.11.3 (beta)
+# CloudNest Desktop 0.11.4 (beta)
 
 Windows desktop edition of CloudNest. This is a modified and rebranded version of Tele2Drive 0.11.1 by dimzfrantic, itself an unofficial English fork of Xerife TeleDisco by Xerife Tech. Original notices and license terms are included in the source.
 
@@ -6,7 +6,7 @@ Windows desktop edition of CloudNest. This is a modified and rebranded version o
 
 - **CloudNest-Public-Setup.exe** — installable Windows app.
 - **CloudNest-Public-Portable.exe** — portable Windows app; no installation required.
-- **CloudNest-Desktop-0.11.3-source.zip** — desktop source code and documentation.
+- **CloudNest-Desktop-0.11.4-source.zip** — desktop source code and documentation.
 
 Both Windows builds require Windows 10 or 11 (64-bit), a Telegram account, and a Telegram API key from `my.telegram.org`. The app has no paid code-signing certificate, so Windows SmartScreen may show an unknown publisher warning.
 
@@ -16,7 +16,7 @@ Test with files you can afford to lose. Keep another copy of anything important.
 
 ## Installer behavior
 
-The Setup installer requests administrator permission once and installs WinFsp during setup. On first launch, CloudNest enables Start with Windows (opens minimized to the tray); turn it off in Options if you prefer. The portable build cannot preinstall the system driver; use Setup for full drive support.
+The Setup installer requests administrator permission once and installs WinFsp during setup. If setup could not install it, the in-app WinFsp button now explicitly requests administrator permission and records a verbose MSI log at `%TEMP%\CloudNest-WinFsp-install.log`. Setup writes `%TEMP%\CloudNest-WinFsp-setup.log`. On first launch, CloudNest enables Start with Windows (opens minimized to the tray); turn it off in Options if you prefer. The portable build cannot preinstall the system driver; use Setup for full drive support.
 
 ## Attribution
 
