@@ -27,7 +27,7 @@ jobs:
         run: |
           $project = Join-Path $env:RUNNER_TEMP 'cloudnest-desktop'
           New-Item -ItemType Directory -Force -Path $project | Out-Null
-          Expand-Archive -LiteralPath 'desktop/CloudNest-Desktop-0.11.1-source.zip' -DestinationPath $project -Force
+          Expand-Archive -LiteralPath 'desktop/CloudNest-Desktop-0.11.2-source.zip' -DestinationPath $project -Force
           "CLOUDNEST_DESKTOP_DIR=$project" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Fetch and verify support binaries
@@ -77,15 +77,15 @@ jobs:
           $project = $env:CLOUDNEST_DESKTOP_DIR
           $assets = Join-Path $env:GITHUB_WORKSPACE 'desktop-release-assets'
           New-Item -ItemType Directory -Force -Path $assets | Out-Null
-          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.1-setup.exe') (Join-Path $assets 'CloudNest-Public-Setup.exe')
-          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.1-portable.exe') (Join-Path $assets 'CloudNest-Public-Portable.exe')
-          Copy-Item 'desktop/CloudNest-Desktop-0.11.1-source.zip' (Join-Path $assets 'CloudNest-Desktop-0.11.1-source.zip')
+          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.2-setup.exe') (Join-Path $assets 'CloudNest-Public-Setup.exe')
+          Copy-Item (Join-Path $project 'dist-public/CloudNest-Public-0.11.2-portable.exe') (Join-Path $assets 'CloudNest-Public-Portable.exe')
+          Copy-Item 'desktop/CloudNest-Desktop-0.11.2-source.zip' (Join-Path $assets 'CloudNest-Desktop-0.11.2-source.zip')
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: desktop-v0.11.1
-          name: CloudNest Desktop 0.11.1 (beta)
+          tag_name: desktop-v0.11.2
+          name: CloudNest Desktop 0.11.2 (beta)
           body_path: desktop/CloudNest-Desktop-RELEASE-NOTES.md
           prerelease: true
           make_latest: false
@@ -93,4 +93,4 @@ jobs:
           files: |
             desktop-release-assets/CloudNest-Public-Setup.exe
             desktop-release-assets/CloudNest-Public-Portable.exe
-            desktop-release-assets/CloudNest-Desktop-0.11.1-source.zip
+            desktop-release-assets/CloudNest-Desktop-0.11.2-source.zip
