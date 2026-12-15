@@ -70,4 +70,4 @@ TDLib is Telegram's client library, but a third-party client still has to follow
 
 ## Windows desktop application
 
-CloudNest Desktop is included alongside the Android app in the `desktop/` folder. Its source archive, release instructions, and modification/attribution note are available there. Windows releases are published separately with tags prefixed `desktop-`, so Android releases remain distinct. Download the latest [Windows Setup](https://github.com/shihab-ceo/CloudNest-Android/releases/download/desktop-v0.11.5/CloudNest-Public-Setup.exe). See the [CloudNest Desktop guide](desktop/README.md) for installation and build details.
+CloudNest Desktop is included alongside the Android app in the `desktop/` folder. Its source archive, release instructions, and modification/attribution note are available there. Windows releases are published separately with tags prefixed `desktop-`, so Android releases remain distinct. Download the latest [Windows Setup](https://github.com/shihab-ceo/CloudNest-Android/releases/download/desktop-v0.11.6/CloudNest-Public-Setup.exe). See the [CloudNest Desktop guide](desktop/README.md) for installation and build details.
